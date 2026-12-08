@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { DEMO_STAFF, totp } from "@/lib/totp";
 
 type Me = { id: number; name: string; role: string; email: string };
 type Tab = { key: string; title: string; hint: string; roles: string[]; icon: typeof Inbox };
@@ -218,16 +219,16 @@ function useAsk() {
 // ---------- Вхід з 2FA ----------
 
 function Login({ onLogin }: { onLogin: (m: Me) => void }) {
-  const [email, setEmail] = useState("operator@test.ua");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const login = async (em: string, pw: string, c: string) => {
     setBusy(true);
+    setErr("");
     try {
-      const r = await api<{ token: string; user: Me }>("/api/auth/login", "POST", { email, password, totp_code: code || null });
+      const r = await api<{ token: string; user: Me }>("/api/auth/login", "POST", { email: em, password: pw, totp_code: c || null });
       setToken(r.token);
       onLogin(r.user);
     } catch (e) {
@@ -235,6 +236,12 @@ function Login({ onLogin }: { onLogin: (m: Me) => void }) {
     } finally {
       setBusy(false);
     }
+  };
+  const submit = (e: React.FormEvent) => { e.preventDefault(); login(email, password, code); };
+  const demo = async (d: (typeof DEMO_STAFF)[number]) => {
+    const c = await totp(d.secret);
+    setEmail(d.email); setPassword(d.password); setCode(c);
+    await login(d.email, d.password, c);
   };
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
@@ -266,7 +273,16 @@ function Login({ onLogin }: { onLogin: (m: Me) => void }) {
               </div>
               {err && <ErrorBox text={err} />}
               <Button type="submit" size="lg" disabled={busy}>{busy ? "Входимо…" : "Увійти"}</Button>
-              <p className="text-center text-xs text-muted-foreground">Демо: operator@test.ua / operator123 · admin@test.ua / admin123</p>
+              <div className="mt-2 grid gap-2 rounded-2xl bg-muted/60 p-4">
+                <p className="text-center text-xs font-semibold text-muted-foreground">Демо-вхід в один клік: пароль і код 2FA підставляються з тестових акаунтів</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {DEMO_STAFF.map((d) => (
+                    <Button key={d.email} type="button" variant="outline" disabled={busy} onClick={() => demo(d)}>
+                      <ShieldCheck /> {d.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
             </form>
           </CardContent>
         </Card>
