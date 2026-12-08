@@ -12,6 +12,7 @@ import pathlib
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy.exc import IntegrityError
 
 from app.adapters.file_storage_adapter import FileStorageAdapter
 from app.config import settings
@@ -40,9 +41,18 @@ for r in (auth_router, requests_router, masters_router, payments_router, reviews
 @app.on_event("startup")
 def startup():
     Base.metadata.create_all(engine)
+    for table in Base.metadata.sorted_tables:  # індекси, додані після першого запуску (create_all їх не додає)
+        for index in table.indexes:
+            try:
+                index.create(engine, checkfirst=True)
+            except Exception as e:  # інший екземпляр API вже створює цей індекс
+                logging.info("Індекс %s: %s", index.name, e)
     from app.seed import seed
-    with SessionLocal() as db:
-        seed(db)
+    try:
+        with SessionLocal() as db:
+            seed(db)
+    except IntegrityError:  # кілька екземплярів API стартують одночасно — дані вже додав інший екземпляр
+        logging.info("Демо-дані вже створено іншим екземпляром API")
     try:
         FileStorageAdapter().ensure_bucket()
     except Exception as e:  # сховище може ще запускатися

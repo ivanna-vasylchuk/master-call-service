@@ -144,8 +144,8 @@ class ServiceRequest(Base):
     __tablename__ = "requests"
     id: Mapped[int] = mapped_column(primary_key=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"))
-    district_id: Mapped[int] = mapped_column(ForeignKey("districts.id"))
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"), index=True)  # АЗВ-1: індекси статус/категорія/район
+    district_id: Mapped[int] = mapped_column(ForeignKey("districts.id"), index=True)
     address: Mapped[str] = mapped_column(String(300))
     lat: Mapped[float | None] = mapped_column(Float, nullable=True)
     lng: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -154,7 +154,7 @@ class ServiceRequest(Base):
     max_price: Mapped[float] = mapped_column(Float)
     final_price: Mapped[float | None] = mapped_column(Float, nullable=True)  # 2.8
     status: Mapped[str] = mapped_column(String(30), default=RequestStatus.NEW, index=True)
-    chosen_master_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    chosen_master_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     assigned_by_operator: Mapped[bool] = mapped_column(Boolean, default=False)
     escalated_to_operator: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
