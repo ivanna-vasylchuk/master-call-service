@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Палітра проєкту (ПР 3): Ink #2F4858, Chocolate #D2691E, Lightsteel Blue #B0C4DE, фон #F5F8FC */
+@layer base {
+  :root {
+    --background: 213 50% 97%;
+    --foreground: 203 30% 26%;
+    --card: 0 0% 100%;
+    --card-foreground: 203 30% 26%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 203 30% 26%;
+    --primary: 25 75% 47%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 214 41% 78%;
+    --secondary-foreground: 203 30% 26%;
+    --muted: 214 45% 92%;
+    --muted-foreground: 204 19% 43%;
+    --accent: 214 45% 94%;
+    --accent-foreground: 203 30% 26%;
+    --destructive: 0 66% 47%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 123 46% 34%;
+    --success-foreground: 120 40% 94%;
+    --warning: 25 79% 30%;
+    --warning-foreground: 28 70% 88%;
+    --border: 214 45% 88%;
+    --input: 214 41% 78%;
+    --ring: 203 30% 26%;
+    --radius: 0.875rem;
+    --sidebar: 203 30% 26%;
+    --sidebar-foreground: 0 0% 100%;
+    --sidebar-muted: 214 41% 78%;
+  }
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground font-sans antialiased; font-weight: 500; }
+}

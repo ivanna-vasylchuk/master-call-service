@@ -1,4 +1,4 @@
-// Спільні екрани: деталі заявки, чат, сповіщення, підтримка, профіль.
+// Спільні екрани: картка й деталі заявки, кандидати, оплата, квитанція, чат, сповіщення, підтримка, профіль.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -9,7 +9,7 @@ import '../api.dart';
 import '../main.dart';
 
 void showError(BuildContext context, String message) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: Colors.red.shade700));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: err));
 }
 
 void showInfo(BuildContext context, String message) {
@@ -25,18 +25,34 @@ Future<void> runAction(BuildContext context, Future<void> Function() fn, {String
   }
 }
 
+String priceRange(Map r) => '${money(r['min_price'])}–${money(r['max_price'])}'.replaceFirst(' грн–', '–');
+
+Future<void> callPhone(BuildContext context, String? phone) async {
+  if (phone == null || phone.isEmpty) return showInfo(context, 'Телефон не вказано');
+  await launchUrl(Uri.parse('tel:${phone.replaceAll(' ', '')}'));
+}
+
 /// Список, що завантажується з API, з оновленням жестом.
 class ApiList extends StatefulWidget {
   final String title;
   final String path;
   final Widget Function(BuildContext, Map<String, dynamic>, VoidCallback reload) itemBuilder;
   final String empty;
+  final String? emptyText;
+  final IconData emptyIcon;
   final Widget? floating;
   final List<Widget>? actions;
 
   const ApiList(
-      {super.key, required this.title, required this.path, required this.itemBuilder, required this.empty,
-      this.floating, this.actions});
+      {super.key,
+      required this.title,
+      required this.path,
+      required this.itemBuilder,
+      required this.empty,
+      this.emptyText,
+      this.emptyIcon = Icons.inbox_outlined,
+      this.floating,
+      this.actions});
 
   @override
   State<ApiList> createState() => ApiListState();
@@ -64,14 +80,14 @@ class ApiListState extends State<ApiList> {
       body: FutureBuilder<dynamic>(
         future: future,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-          if (snap.hasError) return Center(child: Text(snap.error.toString()));
+          if (snap.connectionState != ConnectionState.done) return const Loading();
+          if (snap.hasError) return EmptyState(icon: Icons.wifi_off, title: 'Не вдалося завантажити', text: '${snap.error}');
           final items = (snap.data as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-          if (items.isEmpty) return Center(child: Text(widget.empty, style: const TextStyle(color: Colors.black54)));
+          if (items.isEmpty) return EmptyState(icon: widget.emptyIcon, title: widget.empty, text: widget.emptyText);
           return RefreshIndicator(
             onRefresh: () async => reload(),
             child: ListView.builder(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
               itemCount: items.length,
               itemBuilder: (c, i) => widget.itemBuilder(c, items[i], reload),
             ),
@@ -82,56 +98,89 @@ class ApiListState extends State<ApiList> {
   }
 }
 
-Color statusColor(String s) {
-  switch (s) {
-    case 'Оплачено':
-      return Colors.green.shade700;
-    case 'Скасовано':
-      return Colors.grey;
-    case 'Виконано':
-      return Colors.blue.shade700;
-    default:
-      return orange;
-  }
-}
-
-class StatusChip extends StatelessWidget {
-  final String status;
-  const StatusChip(this.status, {super.key});
-
-  @override
-  Widget build(BuildContext context) => Chip(
-        label: Text(status, style: const TextStyle(color: Colors.white, fontSize: 12)),
-        backgroundColor: statusColor(status),
-        visualDensity: VisualDensity.compact,
-      );
-}
-
+/// Картка заявки (Мої заявки клієнта, Нові заявки та Мої роботи майстра).
 class RequestCard extends StatelessWidget {
   final Map<String, dynamic> r;
   final VoidCallback onReturn;
   const RequestCard(this.r, this.onReturn, {super.key});
 
+  bool get isClient => Api.me?['role'] == 'client';
+
+  Future<void> open(BuildContext context, [Widget? screen]) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => screen ?? RequestDetailScreen(requestId: r['id'] as int)));
+    onReturn();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: ListTile(
-        title: Text('№${r['id']} · ${r['category']['name']}'),
-        subtitle: Text('${r['district']['name']} · ${money(r['min_price'])}–${money(r['max_price'])}\n${r['description']}',
-            maxLines: 3, overflow: TextOverflow.ellipsis),
-        isThreeLine: true,
-        trailing: StatusChip(r['status'] as String),
-        onTap: () async {
-          await Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => RequestDetailScreen(requestId: r['id'] as int)));
-          onReturn();
-        },
+    final status = r['status'] as String;
+    final cat = r['category']['name'] as String;
+    final count = (r['candidates_count'] as num?)?.toInt() ?? 0;
+    final cancelled = status == 'Скасовано';
+    final cancellable = isClient && ['Нова', 'Є кандидати', 'Майстра обрано'].contains(status);
+    return Opacity(
+      opacity: cancelled ? 0.7 : 1,
+      child: AppCard(
+        onTap: () => open(context),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text('Заявка №${r['id']}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: muted))),
+            StatusBadge(status),
+          ]),
+          const SizedBox(height: 12),
+          Row(children: [
+            CategoryIcon(cat),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(cat, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                Text('${r['district']['name']} · ${r['description']}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: mutedText),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Text(
+              r['final_price'] != null ? 'Остаточна вартість: ${money(r['final_price'])}' : priceRange(r),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(fmtDate(r['created_at']), style: smallMuted),
+          if (isClient && status == 'Є кандидати') ...[
+            const SizedBox(height: 10),
+            Row(children: [
+              const Icon(Icons.groups_2_outlined, size: 20, color: choc),
+              const SizedBox(width: 8),
+              Text('$count ${plural(count, 'майстер готовий', 'майстри готові', 'майстрів готові')} приїхати',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+            ]),
+            const SizedBox(height: 12),
+            PrimaryButton('Переглянути кандидатів', small: true, onPressed: () => open(context)),
+          ],
+          if (isClient && status == 'Виконано') ...[
+            const SizedBox(height: 12),
+            PrimaryButton('Оплатити', small: true, onPressed: () => open(context, PaymentScreen(request: r))),
+          ],
+          if (cancellable) ...[
+            const SizedBox(height: 10),
+            SecondaryButton('Скасувати', small: true, onPressed: () async {
+              final yes = await confirmDialog(context,
+                  title: 'Скасувати заявку?',
+                  text: 'Заявка №${r['id']} стане неактивною, майстри її більше не побачать.',
+                  yes: 'Так, скасувати',
+                  danger: true);
+              if (!yes || !context.mounted) return;
+              await runAction(context, () => Api.post('/api/requests/${r['id']}/cancel'), done: 'Заявку скасовано');
+              onReturn();
+            }),
+          ],
+        ]),
       ),
     );
   }
 }
 
-/// Деталі заявки: статус, історія, ціни, фото, кандидати, чат, оплата, відгук, гарантія.
+/// Деталі заявки: статус, фото, адреса, ціни, кандидати, дії майстра й клієнта, історія.
 class RequestDetailScreen extends StatefulWidget {
   final int requestId;
   const RequestDetailScreen({super.key, required this.requestId});
@@ -144,7 +193,6 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   Map<String, dynamic>? r;
   List<Map<String, dynamic>> candidates = [];
   List<Map<String, dynamic>> payments = [];
-  final promo = TextEditingController();
 
   bool get isClient => Api.me?['role'] == 'client';
   int get myId => Api.me?['id'] as int;
@@ -171,6 +219,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
       }
+      if (!mounted) return;
       setState(() {
         r = data;
         candidates = cands;
@@ -189,283 +238,784 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
         IconButton(onPressed: load, icon: const Icon(Icons.refresh)),
       ]),
       body: r == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: const EdgeInsets.all(16), children: [
-              Row(children: [
-                Expanded(
-                    child: Text(r['category']['name'] as String,
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-                StatusChip(r['status'] as String),
+          ? const Loading()
+          : RefreshIndicator(
+              onRefresh: load,
+              child: ListView(padding: const EdgeInsets.fromLTRB(20, 18, 20, 24), children: [
+                ..._banner(r),
+                if ((r['photos'] as List).isNotEmpty) _photos(r['photos'] as List),
+                Row(children: [
+                  CategoryIcon(r['category']['name'] as String),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(r['category']['name'] as String, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                      Text('Створено ${fmtDate(r['created_at'])}', style: smallMuted),
+                    ]),
+                  ),
+                  StatusBadge(r['status'] as String),
+                ]),
+                const SizedBox(height: 16),
+                const Text('ЩО СТАЛОСЯ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: muted, letterSpacing: .6)),
+                const SizedBox(height: 4),
+                Text(r['description'] as String, style: const TextStyle(fontSize: 15, height: 1.45)),
+                const SizedBox(height: 14),
+                AppCard(child: Column(children: _infoRows(r))),
+                ..._contactBox(r),
+                ..._body(r),
+                const SectionHead('Історія статусів'),
+                ..._history(r['history'] as List),
               ]),
-              const SizedBox(height: 8),
-              Text(r['description'] as String),
-              const SizedBox(height: 8),
-              _line(Icons.place, '${r['address']} (${r['district']['name']})'),
-              _line(Icons.payments, 'Діапазон цін: ${money(r['min_price'])}–${money(r['max_price'])}'
-                  '${r['final_price'] != null ? ' · остаточна: ${money(r['final_price'])}' : ''}'),
-              if (r['client']['phone'] != null && !isClient)
-                _line(Icons.phone, 'Клієнт: ${r['client']['name']}, ${r['client']['phone']}'),
-              if (r['chosen_master'] != null)
-                _line(Icons.engineering,
-                    'Майстер: ${r['chosen_master']['name']} ★${(r['chosen_master']['rating'] as num).toStringAsFixed(1)}'
-                    '${r['chosen_master']['phone'] != null ? ', ${r['chosen_master']['phone']}' : ''}'
-                    '${r['assigned_by_operator'] == true ? ' (призначив оператор)' : ''}'),
-              if ((r['photos'] as List).isNotEmpty) ...[
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 110,
-                  child: ListView(scrollDirection: Axis.horizontal, children: [
-                    for (final url in r['photos'] as List)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.network(url as String, width: 110, height: 110, fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => const SizedBox(width: 110, child: Icon(Icons.image)))),
-                      ),
-                  ]),
-                ),
-              ],
-              const Divider(height: 32),
-              ..._actions(r),
-              const Divider(height: 32),
-              const Text('Історія статусів', style: TextStyle(fontWeight: FontWeight.bold)),
-              for (final h in r['history'] as List) Text('${fmtDate(h['at'])} — ${h['status']}'),
-            ]),
+            ),
+      bottomNavigationBar: r == null ? null : _footer(r),
     );
   }
 
-  Widget _line(IconData icon, String text) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, size: 18, color: ink),
-          const SizedBox(width: 8),
-          Expanded(child: Text(text)),
-        ]),
+  Widget _photos(List photos) => Container(
+        height: 190,
+        margin: const EdgeInsets.only(bottom: 16),
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: photos.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 10),
+          itemBuilder: (_, i) => ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Image.network(photos[i] as String,
+                width: photos.length == 1 ? 350 : 260,
+                height: 190,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) =>
+                    Container(width: 260, color: infoBg, child: const Icon(Icons.image_outlined, color: ink, size: 40))),
+          ),
+        ),
       );
 
-  List<Widget> _actions(Map<String, dynamic> r) {
+  List<Widget> _infoRows(Map<String, dynamic> r) {
+    final chosenMe = r['chosen_master']?['id'] == myId;
+    final hasContacts = isClient || chosenMe;
+    final m = r['chosen_master'] as Map?;
+    return [
+      InfoRow(Icons.place_outlined, hasContacts ? r['address'] as String : 'Район: ${r['district']['name']}',
+          subtitle: hasContacts ? r['district']['name'] as String : 'Точна адреса — після вибору клієнтом'),
+      InfoRow(Icons.payments_outlined,
+          r['final_price'] != null ? 'Остаточно: ${money(r['final_price'])}' : priceRange(r),
+          subtitle: r['final_price'] != null
+              ? 'Діапазон категорії: ${priceRange(r)}'
+              : 'Остаточна ціна не вийде за межі діапазону'),
+      if (m != null)
+        InfoRow(Icons.engineering_outlined, 'Майстер: ${m['name']}',
+            subtitle: '★ ${(m['rating'] as num).toStringAsFixed(1)}'
+                '${r['assigned_by_operator'] == true ? ' · призначив оператор' : ''}'),
+    ];
+  }
+
+  /// Контакти: клієнт бачить телефон обраного майстра, майстер — клієнта (3.8).
+  List<Widget> _contactBox(Map<String, dynamic> r) {
+    final chosenMe = r['chosen_master']?['id'] == myId;
+    final Map? other = isClient ? r['chosen_master'] as Map? : (chosenMe ? r['client'] as Map? : null);
+    if (other == null || other['phone'] == null || r['status'] == 'Скасовано') {
+      if (!isClient && !chosenMe) {
+        return const [InfoNote('Телефон клієнта і точну адресу ви побачите, коли клієнт обере вас виконавцем.', icon: Icons.lock_outline)];
+      }
+      return const [];
+    }
+    return [
+      AppCard(
+        color: okBg,
+        borderColor: okBg,
+        child: Row(children: [
+          Avatar(other['name'] as String, size: 46, color: Colors.white),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(isClient ? 'Телефон майстра' : 'Телефон клієнта', style: smallMuted),
+              Text(other['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(other['phone'] as String, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            ]),
+          ),
+          IconButton(
+            onPressed: () => callPhone(context, other['phone'] as String?),
+            icon: const Icon(Icons.call_outlined, color: ok),
+          ),
+        ]),
+      ),
+    ];
+  }
+
+  List<Widget> _banner(Map<String, dynamic> r) {
+    final status = r['status'] as String;
+    final chosenMe = r['chosen_master']?['id'] == myId;
+    Widget b(String badge, String title, String text) => Padding(
+          padding: const EdgeInsets.only(bottom: 18),
+          child: Column(children: [
+            StatusBadge(status, label: badge),
+            const SizedBox(height: 8),
+            Text(title, textAlign: TextAlign.center, style: h2),
+            Text(text, textAlign: TextAlign.center, style: mutedText),
+          ]),
+        );
+    if (isClient && status == 'Майстра обрано') {
+      return [b('Підтверджена', 'Майстра обрано!', 'Він уже отримав вашу адресу й номер телефону.')];
+    }
+    if (!isClient && chosenMe && status == 'Майстра обрано') {
+      return [b('Підтверджена', 'Клієнт обрав вас!', 'Тепер вам доступні контакти й точна адреса.')];
+    }
+    if (!isClient && !chosenMe && r['my_candidate_status'] == 'Не обраний') {
+      return [b('Не обраний', 'Клієнт обрав іншого майстра', 'Заявка більше неактивна. Нові заявки чекають у розділі «Заявки».')];
+    }
+    return const [];
+  }
+
+  List<Widget> _body(Map<String, dynamic> r) {
     final status = r['status'] as String;
     final w = <Widget>[];
     final chosenMe = r['chosen_master']?['id'] == myId;
     if (isClient) {
       if (status == 'Нова') {
-        w.add(const Text('Чекаємо, поки майстри району відгукнуться. Якщо за 30 хв ніхто не відгукнеться, '
-            'заявку отримає оператор.'));
+        w.add(const InfoNote('Майстри у вашому районі отримали сповіщення. Якщо за 30 хв ніхто не відгукнеться, '
+            'заявку побачить оператор і допоможе з вибором.'));
       }
       if (status == 'Є кандидати') {
-        w.add(const Text('Кандидати', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)));
+        w.add(const SectionHead('Кандидати'));
+        w.add(const InfoNote('Ваш телефон і точну адресу побачить лише обраний майстер.', icon: Icons.lock_outline));
         for (final c in candidates) {
-          final m = c['master'] as Map;
-          w.add(Card(
-            child: ListTile(
-              leading: CircleAvatar(child: Text((m['name'] as String).substring(0, 1))),
-              title: Text(m['name'] as String),
-              subtitle: Text('★ ${(m['rating'] as num).toStringAsFixed(1)} (${m['rating_count']} відгуків) · '
-                  'орієнтовно ${c['eta_hours']} год'),
-              onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => MasterReviewsScreen(masterId: m['id'] as int))),
-              trailing: FilledButton(
-                onPressed: () => runAction(context, () async {
-                  await Api.post('/api/masters/requests/${r['id']}/choose/${m['id']}');
-                  await load();
-                }, done: 'Майстра обрано'),
-                child: const Text('Обрати'),
-              ),
-            ),
+          w.add(_candidate(r, c));
+        }
+      }
+      if (status == 'Виконано') {
+        w.add(AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Замовлення виконано', style: TextStyle(fontWeight: FontWeight.w700, color: ok)),
+            const SizedBox(height: 4),
+            const Text('Оплата: не оплачено', style: mutedText),
+            const SizedBox(height: 8),
+            Text(money(r['final_price']), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+          ]),
+        ));
+      }
+      if (status == 'Оплачено') {
+        final paid = payments.where((p) => p['status'] == 'Оплачено' || p['status'] == 'Повернено').toList();
+        if (paid.isNotEmpty) {
+          w.add(AppCard(
+            child: Column(children: [
+              KeyValue('Статус оплати', paid.last['status'] as String, valueColor: ok),
+              KeyValue('Сплачено', money(paid.last['amount'])),
+              if ((paid.last['discount'] as num) > 0) KeyValue('Знижка (${paid.last['promo_code']})', '−${money(paid.last['discount'])}'),
+            ]),
           ));
         }
       }
-      if (status == 'Виконано') w.addAll(_payBlock(r));
-      if (status == 'Оплачено') w.addAll(_paidBlock(r));
-      if (['Нова', 'Є кандидати', 'Майстра обрано'].contains(status)) {
-        w.add(OutlinedButton.icon(
-          icon: const Icon(Icons.cancel),
-          label: const Text('Скасувати заявку'),
-          onPressed: () => runAction(context, () async {
-            await Api.post('/api/requests/${r['id']}/cancel');
-            await load();
-          }, done: 'Заявку скасовано'),
-        ));
-      }
     } else {
       final my = r['my_candidate_status'];
-      if ((status == 'Нова' || status == 'Є кандидати') && my == null) {
-        w.add(FilledButton.icon(
-            icon: const Icon(Icons.check),
-            label: const Text('Прийняти заявку'),
-            onPressed: () => _accept(r['id'] as int)));
-        w.add(TextButton(
-            onPressed: () => runAction(context, () async {
-                  await Api.post('/api/masters/requests/${r['id']}/decline');
-                  if (mounted) Navigator.of(context).pop();
-                }, done: 'Заявку відхилено'),
-            child: const Text('Відхилити')));
-      } else if (my != null && !chosenMe) {
-        w.add(Text('Ваш статус: $my'));
-      }
-      if (chosenMe && status == 'Майстра обрано') {
-        w.add(FilledButton.icon(
-            icon: const Icon(Icons.task_alt), label: const Text('Позначити «Виконано»'), onPressed: () => _complete(r)));
+      if (my == 'Відгукнувся') {
+        w.add(AppCard(
+          child: Row(children: [
+            const Icon(Icons.hourglass_top_rounded, color: choc),
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Вас додано до кандидатів. Чекайте, поки клієнт обере виконавця.', style: TextStyle(fontWeight: FontWeight.w600))),
+            const SizedBox(width: 8),
+            const StatusBadge('Очікує вибору'),
+          ]),
+        ));
       }
       if (chosenMe && status == 'Оплачено' && payments.isNotEmpty) {
-        w.add(Text('Оплачено клієнтом. Виплата: ${payments.last['payout_status']}'));
+        w.add(InfoNote('Клієнт оплатив замовлення. Виплата: ${payments.last['payout_status']}.',
+            icon: Icons.check_circle_outline, color: ok, background: okBg));
       }
-    }
-    if (r['chosen_master'] != null && status != 'Скасовано') {
-      w.add(const SizedBox(height: 8));
-      w.add(OutlinedButton.icon(
-        icon: const Icon(Icons.chat),
-        label: const Text('Чат з узгодження часу'),
-        onPressed: () => Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => ChatScreen(requestId: r['id'] as int))),
-      ));
     }
     return w;
   }
 
+  Widget _candidate(Map<String, dynamic> r, Map<String, dynamic> c) {
+    final m = c['master'] as Map;
+    final name = m['name'] as String;
+    return AppCard(
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MasterReviewsScreen(masterId: m['id'] as int))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Avatar(name, size: 52),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Row(children: [
+                const Icon(Icons.star_rounded, color: choc, size: 18),
+                Text(' ${(m['rating'] as num).toStringAsFixed(1)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(' · ${m['rating_count']} ${plural((m['rating_count'] as num).toInt(), 'відгук', 'відгуки', 'відгуків')}', style: mutedText),
+              ]),
+            ]),
+          ),
+          if (m['verified'] == true) const Icon(Icons.verified, color: ok, size: 22),
+        ]),
+        const SizedBox(height: 10),
+        Text('Орієнтовний час робіт: ~${_hours(c['eta_hours'])}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: muted)),
+        const SizedBox(height: 12),
+        PrimaryButton('Обрати', small: true, onPressed: () async {
+          final yes = await confirmDialog(context,
+              title: 'Обрати майстра $name?',
+              text: 'Майстер отримає ваш телефон і точну адресу. Інші кандидати отримають сповіщення.',
+              yes: 'Обрати');
+          if (!yes || !mounted) return;
+          await runAction(context, () async {
+            await Api.post('/api/masters/requests/${r['id']}/choose/${m['id']}');
+            await load();
+          }, done: 'Майстра обрано');
+        }),
+      ]),
+    );
+  }
+
+  String _hours(dynamic v) {
+    final h = (v as num?) ?? 1;
+    final n = h == h.roundToDouble() ? h.toInt().toString() : h.toString().replaceAll('.', ',');
+    return '$n год';
+  }
+
+  List<Widget> _history(List history) => [
+        for (var i = 0; i < history.length; i++)
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Column(children: [
+              Container(
+                  width: 12,
+                  height: 12,
+                  margin: const EdgeInsets.only(top: 4),
+                  decoration: BoxDecoration(color: i == history.length - 1 ? choc : ls, shape: BoxShape.circle)),
+              if (i < history.length - 1) Container(width: 2, height: 30, color: line),
+            ]),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(history[i]['status'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(fmtDate(history[i]['at']), style: smallMuted),
+              ]),
+            ),
+          ]),
+      ];
+
+  Widget? _footer(Map<String, dynamic> r) {
+    final status = r['status'] as String;
+    final chosenMe = r['chosen_master']?['id'] == myId;
+    final hasChat = r['chosen_master'] != null && status != 'Скасовано' && (isClient || chosenMe);
+    final buttons = <Widget>[];
+    Widget chatRow() => Row(children: [
+          Expanded(
+            child: SecondaryButton('Подзвонити', icon: Icons.call_outlined, onPressed: () {
+              final Map? other = isClient ? r['chosen_master'] as Map? : r['client'] as Map?;
+              callPhone(context, other?['phone'] as String?);
+            }),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: PrimaryButton('Чат', icon: Icons.chat_bubble_outline, onPressed: () {
+              final Map? other = isClient ? r['chosen_master'] as Map? : r['client'] as Map?;
+              Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => ChatScreen(requestId: r['id'] as int, title: other?['name'] as String?)));
+            }),
+          ),
+        ]);
+    if (isClient) {
+      if (status == 'Виконано') {
+        buttons.add(PrimaryButton('Оплатити', onPressed: () async {
+          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PaymentScreen(request: r)));
+          load();
+        }));
+      }
+      if (status == 'Оплачено') {
+        final paid = payments.where((p) => p['status'] == 'Оплачено' || p['status'] == 'Повернено').toList();
+        buttons.add(Row(children: [
+          Expanded(child: PrimaryButton('Відгук', icon: Icons.star_outline, onPressed: () => reviewSheet(context, r['id'] as int))),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SecondaryButton('Квитанція', icon: Icons.receipt_long_outlined, onPressed: paid.isEmpty
+                ? null
+                : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReceiptScreen(paymentId: paid.last['id'] as int)))),
+          ),
+        ]));
+        buttons.add(TextButton.icon(
+          onPressed: () => openTicketDialog(context, requestId: r['id'] as int, kind: 'Гарантія'),
+          icon: const Icon(Icons.verified_user_outlined, size: 20),
+          label: const Text('Гарантійне звернення'),
+        ));
+      }
+      if (hasChat && status == 'Майстра обрано') buttons.add(chatRow());
+      if (['Нова', 'Є кандидати', 'Майстра обрано'].contains(status)) {
+        buttons.add(SecondaryButton('Скасувати заявку', small: true, color: err, onPressed: () async {
+          final yes = await confirmDialog(context,
+              title: 'Скасувати заявку?', text: 'Майстри більше не бачитимуть її.', yes: 'Так, скасувати', danger: true);
+          if (!yes || !mounted) return;
+          await runAction(context, () async {
+            await Api.post('/api/requests/${r['id']}/cancel');
+            await load();
+          }, done: 'Заявку скасовано');
+        }));
+      }
+    } else {
+      final my = r['my_candidate_status'];
+      if ((status == 'Нова' || status == 'Є кандидати') && my == null) {
+        buttons.add(PrimaryButton('Прийняти', onPressed: () => _accept(r['id'] as int)));
+        buttons.add(SecondaryButton('Ігнорувати', onPressed: () => runAction(context, () async {
+              await Api.post('/api/masters/requests/${r['id']}/decline');
+              if (mounted) Navigator.of(context).pop();
+            }, done: 'Заявку приховано')));
+      }
+      if (chosenMe && status == 'Майстра обрано') {
+        buttons.add(chatRow());
+        buttons.add(PrimaryButton('Роботу виконано', icon: Icons.task_alt, onPressed: () => _complete(r)));
+      }
+      if (chosenMe && (status == 'Виконано' || status == 'Оплачено')) buttons.add(chatRow());
+    }
+    if (buttons.isEmpty) return null;
+    return Footer(children: buttons);
+  }
+
   Future<void> _accept(int id) async {
-    final eta = TextEditingController(text: '2');
-    final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-              title: const Text('Прийняти заявку'),
-              content: TextField(
-                  controller: eta,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Орієнтовний час робіт, год')),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Скасувати')),
-                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Прийняти')),
-              ],
-            ));
-    if (ok != true || !mounted) return;
-    await runAction(context, () async {
-      await Api.post('/api/masters/requests/$id/accept', {'eta_hours': double.tryParse(eta.text) ?? 1});
+    double? eta;
+    final confirmed = await showSheet<bool>(context, (c, set) {
+      Widget chip(double h, String t) => Padding(
+            padding: const EdgeInsets.only(right: 8, bottom: 8),
+            child: ChoiceChip(
+              label: Text(t),
+              selected: eta == h,
+              onSelected: (_) => set(() => eta = h),
+              selectedColor: ink,
+              backgroundColor: Colors.white,
+              showCheckmark: false,
+              labelStyle: TextStyle(fontWeight: FontWeight.w700, color: eta == h ? Colors.white : ink),
+              side: BorderSide(color: eta == h ? ink : line, width: 2),
+              shape: const StadiumBorder(),
+            ),
+          );
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Скільки часу займе робота?', style: h2),
+        const SizedBox(height: 4),
+        const Text('Клієнт побачить цю оцінку серед кандидатів і зможе узгодити час візиту в чаті.', style: mutedText),
+        const SizedBox(height: 16),
+        Wrap(children: [chip(0.5, '~30 хв'), chip(1, '~1 год'), chip(2, '~2 год'), chip(3, '~3 год'), chip(4, '4+ год')]),
+        const SizedBox(height: 12),
+        PrimaryButton('Підтвердити', onPressed: eta == null ? null : () => Navigator.pop(c, true)),
+      ]);
+    });
+    if (confirmed != true || eta == null || !mounted) return;
+    try {
+      await Api.post('/api/masters/requests/$id/accept', {'eta_hours': eta});
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => const SuccessScreen(
+                title: 'Вас додано до кандидатів',
+                text: 'Клієнт отримав сповіщення. Чекайте, поки він обере виконавця.',
+                button: 'До заявки',
+              )));
       await load();
-    }, done: 'Ви відгукнулися. Клієнт побачить вас серед кандидатів.');
+    } catch (e) {
+      if (mounted) showError(context, e.toString());
+      await load();
+    }
   }
 
   Future<void> _complete(Map<String, dynamic> r) async {
     final price = TextEditingController(text: (r['min_price'] as num).toStringAsFixed(0));
-    final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-              title: const Text('Роботу виконано'),
-              content: TextField(
-                  controller: price,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                      labelText: 'Остаточна ціна, грн',
-                      helperText: 'У межах ${money(r['min_price'])}–${money(r['max_price'])}')),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Скасувати')),
-                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Підтвердити')),
-              ],
-            ));
+    final ok = await showSheet<bool>(
+        context,
+        (c, set) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Text('Роботу виконано', style: h2),
+              const SizedBox(height: 4),
+              Text('Вкажіть остаточну ціну. Вона має бути в межах ${priceRange(r)}.', style: mutedText),
+              const SizedBox(height: 16),
+              LabeledField('Остаточна ціна, грн',
+                  TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(suffixText: 'грн'))),
+              PrimaryButton('Підтвердити', onPressed: () => Navigator.pop(c, true)),
+            ]));
     if (ok != true || !mounted) return;
     await runAction(context, () async {
-      await Api.post('/api/requests/${r['id']}/complete', {'final_price': double.tryParse(price.text) ?? 0});
+      await Api.post('/api/requests/${r['id']}/complete', {'final_price': double.tryParse(price.text.replaceAll(',', '.')) ?? 0});
       await load();
     }, done: 'Клієнт отримав сповіщення про оплату');
   }
+}
 
-  List<Widget> _payBlock(Map<String, dynamic> r) {
-    return [
-      const Text('Оплата', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      Text('До сплати: ${money(r['final_price'])}. Картка вводиться лише на сторінці LiqPay.'),
-      TextField(controller: promo, decoration: const InputDecoration(labelText: 'Промокод (необов’язково)')),
-      const SizedBox(height: 8),
-      Row(children: [
-        FilledButton.icon(
-          icon: const Icon(Icons.credit_card),
-          label: const Text('Оплатити через LiqPay'),
-          onPressed: () => runAction(context, () async {
-            final co = await Api.post('/api/payments/requests/${r['id']}/checkout',
-                {'promo_code': promo.text.trim().isEmpty ? null : promo.text.trim()});
-            await launchUrl(Uri.parse(co['checkout_url'] as String), webOnlyWindowName: '_blank');
-            if (mounted) {
-              showInfo(context, 'До сплати ${money(co['amount'])}. Після оплати натисніть «Перевірити оплату».');
-            }
-          }),
+/// Екран результату з великою галочкою (заявку створено, вас додано до кандидатів тощо).
+class SuccessScreen extends StatelessWidget {
+  final String title;
+  final String text;
+  final String button;
+  final Widget? card;
+  final Widget? badge;
+  const SuccessScreen({super.key, required this.title, required this.text, required this.button, this.card, this.badge});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+              child: Column(children: [
+                const ResultMark(),
+                const SizedBox(height: 20),
+                Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.2)),
+                if (badge != null) ...[const SizedBox(height: 10), badge!],
+                const SizedBox(height: 10),
+                Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: muted, fontWeight: FontWeight.w500)),
+                if (card != null) ...[const SizedBox(height: 18), card!],
+              ]),
+            ),
+          ),
         ),
-        const SizedBox(width: 8),
-        TextButton(
-            onPressed: () => runAction(context, () async {
-                  final pays = (await Api.get('/api/payments/requests/${r['id']}')) as List;
-                  if (pays.isNotEmpty) await Api.post('/api/payments/${pays.last['id']}/check-status');
-                  await load();
-                }),
-            child: const Text('Перевірити оплату')),
-      ]),
-    ];
+        bottomNavigationBar: Footer(children: [PrimaryButton(button, onPressed: () => Navigator.of(context).pop(true))]),
+      );
+}
+
+// ---------------- Оплата (use-case 3) ----------------
+
+/// Деталі оплати: остаточна вартість, промокод, сума до сплати, перехід до LiqPay.
+class PaymentScreen extends StatefulWidget {
+  final Map<String, dynamic> request;
+  const PaymentScreen({super.key, required this.request});
+
+  @override
+  State<PaymentScreen> createState() => _PaymentScreenState();
+}
+
+class _PaymentScreenState extends State<PaymentScreen> {
+  final promo = TextEditingController();
+  Map<String, dynamic>? quote;
+  String? promoError;
+  bool busy = false;
+
+  Map<String, dynamic> get r => widget.request;
+  int get id => r['id'] as int;
+
+  @override
+  void initState() {
+    super.initState();
+    loadQuote(null);
   }
 
-  List<Widget> _paidBlock(Map<String, dynamic> r) {
-    final paid = payments.where((p) => p['status'] == 'Оплачено' || p['status'] == 'Повернено').toList();
-    return [
-      if (paid.isNotEmpty)
-        OutlinedButton.icon(
-          icon: const Icon(Icons.receipt_long),
-          label: const Text('Квитанція'),
-          onPressed: () => _receipt(paid.last['id'] as int),
-        ),
-      const SizedBox(height: 8),
-      FilledButton.icon(icon: const Icon(Icons.star), label: const Text('Залишити відгук'), onPressed: () => _review(r)),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(
-        icon: const Icon(Icons.verified_user),
-        label: const Text('Гарантійне звернення'),
-        onPressed: () => openTicketDialog(context, requestId: r['id'] as int, kind: 'Гарантія'),
-      ),
-    ];
-  }
-
-  Future<void> _receipt(int paymentId) async {
-    await runAction(context, () async {
-      final q = Map<String, dynamic>.from(await Api.get('/api/payments/$paymentId/receipt') as Map);
+  Future<void> loadQuote(String? code) async {
+    try {
+      final q = await Api.get('/api/payments/requests/$id/quote${code == null ? '' : '?promo_code=${Uri.encodeQueryComponent(code)}'}');
+      if (mounted) setState(() => quote = Map<String, dynamic>.from(q as Map));
+    } catch (e) {
       if (!mounted) return;
-      await showDialog<void>(
-          context: context,
-          builder: (c) => AlertDialog(
-                title: const Text('Квитанція про оплату'),
-                content: Text('Замовлення: ${q['order_id']}\nЗаявка №${q['request_id']} · ${q['category']}\n'
-                    'Майстер: ${q['master']}\nВартість робіт: ${money(q['base_price'])}\n'
-                    'Знижка: ${money(q['discount'])}${q['promo_code'] != null ? ' (${q['promo_code']})' : ''}\n'
-                    'Сплачено: ${money(q['amount'])}\nДата: ${fmtDate(q['paid_at'])}\nСтатус: ${q['status']}'),
-                actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Закрити'))],
-              ));
-    });
+      if (code != null) {
+        setState(() => promoError = e.toString());
+      } else {
+        showError(context, e.toString());
+      }
+    }
   }
 
-  Future<void> _review(Map<String, dynamic> r) async {
-    int score = 5;
-    final text = TextEditingController();
-    final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => StatefulBuilder(
-              builder: (c, set) => AlertDialog(
-                title: const Text('Відгук про майстра'),
-                content: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    for (var i = 1; i <= 5; i++)
-                      IconButton(
-                          onPressed: () => set(() => score = i),
-                          icon: Icon(i <= score ? Icons.star : Icons.star_border, color: orange)),
-                  ]),
-                  TextField(controller: text, decoration: const InputDecoration(labelText: 'Коментар')),
-                ]),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Скасувати')),
-                  FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Надіслати')),
-                ],
-              ),
-            ));
-    if (ok != true || !mounted) return;
+  Future<void> apply() async {
+    final code = promo.text.trim();
+    setState(() => promoError = null);
+    if (code.isEmpty) return setState(() => promoError = 'Введіть промокод');
+    await loadQuote(code);
+  }
+
+  Future<void> pay() async {
+    setState(() => busy = true);
+    try {
+      final code = quote?['promo_code'] as String?;
+      final co = await Api.post('/api/payments/requests/$id/checkout', {'promo_code': code});
+      final url = co['checkout_url'] as String;
+      await launchUrl(Uri.parse(url), webOnlyWindowName: '_blank');
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => ProcessingScreen(requestId: id, amount: co['amount'], checkoutUrl: url, request: r)));
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) showError(context, e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = quote;
+    final m = r['chosen_master'] as Map?;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Деталі оплати')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 24), children: [
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text('Заявка №$id', style: smallMuted)),
+              const StatusBadge('Виконано'),
+            ]),
+            const SizedBox(height: 6),
+            Text(r['category']['name'] as String, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            if (m != null) ...[const SizedBox(height: 4), Text('Майстер: ${m['name']}', style: mutedText)],
+            const Divider(height: 24),
+            KeyValue('Початковий діапазон', priceRange(r)),
+            KeyValue('Остаточна вартість', money(r['final_price'])),
+          ]),
+        ),
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('Промокод', style: h3),
+            const SizedBox(height: 12),
+            TextField(
+              controller: promo,
+              textCapitalization: TextCapitalization.characters,
+              decoration: InputDecoration(hintText: 'Введіть промокод', errorText: promoError),
+              onChanged: (_) => setState(() => promoError = null),
+            ),
+            const SizedBox(height: 10),
+            SecondaryButton('Застосувати', small: true, onPressed: apply),
+            const SizedBox(height: 8),
+            if (q != null && q['promo_code'] != null)
+              Text('Промокод ${q['promo_code']} застосовано: −${money(q['discount'])}',
+                  style: const TextStyle(color: ok, fontWeight: FontWeight.w700, fontSize: 13))
+            else
+              const Text('Промокод можна застосувати перед оплатою.', style: smallMuted),
+          ]),
+        ),
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('До сплати', style: mutedText),
+            const SizedBox(height: 4),
+            Text(q == null ? '…' : money(q['amount']), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            const Text('Оплата здійснюється лише карткою через LiqPay.', style: smallMuted),
+          ]),
+        ),
+      ]),
+      bottomNavigationBar: Footer(children: [PrimaryButton('Оплатити', onPressed: busy || q == null ? null : pay)]),
+    );
+  }
+}
+
+/// Обробка платежу: клієнт платить на сторінці LiqPay, застосунок перевіряє статус.
+class ProcessingScreen extends StatefulWidget {
+  final int requestId;
+  final dynamic amount;
+  final String checkoutUrl;
+  final Map<String, dynamic> request;
+  const ProcessingScreen({super.key, required this.requestId, required this.amount, required this.checkoutUrl, required this.request});
+
+  @override
+  State<ProcessingScreen> createState() => _ProcessingScreenState();
+}
+
+class _ProcessingScreenState extends State<ProcessingScreen> {
+  String state = 'wait'; // wait / pending / failed
+  bool busy = false;
+
+  Future<void> check() async {
+    setState(() => busy = true);
+    try {
+      final pays = (await Api.get('/api/payments/requests/${widget.requestId}')) as List;
+      if (pays.isEmpty) throw ApiError('Платіж не знайдено');
+      final p = Map<String, dynamic>.from(await Api.post('/api/payments/${pays.last['id']}/check-status') as Map);
+      if (!mounted) return;
+      if (p['status'] == 'Оплачено') {
+        await Navigator.of(context).pushReplacement(MaterialPageRoute(
+            builder: (_) => PaymentSuccessScreen(payment: p, request: widget.request)));
+        return;
+      }
+      setState(() => state = p['status'] == 'Помилка' ? 'failed' : 'pending');
+    } catch (e) {
+      if (mounted) showError(context, e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final failed = state == 'failed';
+    final pending = state == 'pending';
+    return Scaffold(
+      appBar: AppBar(title: Text(failed ? 'Результат оплати' : 'Обробка платежу')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        AppCard(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+          child: Column(children: [
+            if (failed)
+              const ResultMark(icon: Icons.close_rounded, color: err, background: errBg, size: 64)
+            else if (pending)
+              const ResultMark(icon: Icons.more_horiz_rounded, color: Color(0xFFB8860B), background: Color(0xFFFFF3DC), size: 64)
+            else
+              const ResultMark(icon: Icons.refresh_rounded, color: ink, background: infoBg, size: 64),
+            const SizedBox(height: 14),
+            Text(failed ? 'Платіж відхилено' : (pending ? 'Очікуємо підтвердження' : 'Оплатіть на сторінці LiqPay'),
+                textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Text(
+                failed
+                    ? 'Платіж не було завершено. Спробуйте повторити оплату.'
+                    : (pending
+                        ? 'Платіж надіслано на обробку, але остаточне підтвердження ще не отримано.'
+                        : 'Сторінка оплати відкрилася в новій вкладці. Після оплати поверніться сюди й натисніть «Перевірити оплату».'),
+                textAlign: TextAlign.center,
+                style: mutedText),
+            const SizedBox(height: 14),
+            Text(money(widget.amount), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+        if (pending)
+          const InfoNote('Не повторюйте оплату, поки її статус не визначено.',
+              icon: Icons.warning_amber_rounded, color: Color(0xFF8A5A00), background: Color(0xFFFFF3DC)),
+      ]),
+      bottomNavigationBar: Footer(children: [
+        PrimaryButton(busy ? 'Перевіряємо…' : 'Перевірити оплату', onPressed: busy ? null : check),
+        SecondaryButton(failed ? 'Повторити оплату' : 'Відкрити LiqPay ще раз',
+            onPressed: () => launchUrl(Uri.parse(widget.checkoutUrl), webOnlyWindowName: '_blank')),
+      ]),
+    );
+  }
+}
+
+/// Оплата успішна + оцінка майстра (зірки обов’язкові, коментар — за бажанням).
+class PaymentSuccessScreen extends StatefulWidget {
+  final Map<String, dynamic> payment;
+  final Map<String, dynamic> request;
+  const PaymentSuccessScreen({super.key, required this.payment, required this.request});
+
+  @override
+  State<PaymentSuccessScreen> createState() => _PaymentSuccessScreenState();
+}
+
+class _PaymentSuccessScreenState extends State<PaymentSuccessScreen> {
+  int score = 0;
+  bool sent = false;
+  final comment = TextEditingController();
+
+  Future<void> send() async {
     await runAction(context, () async {
-      await Api.post('/api/reviews/requests/${r['id']}', {'score': score, 'text': text.text});
+      await Api.post('/api/reviews/requests/${widget.request['id']}', {'score': score, 'text': comment.text});
+      if (mounted) setState(() => sent = true);
     }, done: 'Дякуємо! Рейтинг майстра оновлено.');
   }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.payment;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Результат оплати'), automaticallyImplyLeading: false),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        AppCard(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
+          child: Column(children: [
+            const ResultMark(size: 64),
+            const SizedBox(height: 12),
+            const Text('Оплата успішна!', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            const Text('Отримано підтвердження успішного платежу.', textAlign: TextAlign.center, style: mutedText),
+            const SizedBox(height: 12),
+            Text(money(p['amount']), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+            const Divider(height: 28),
+            KeyValue('Замовлення', '№${widget.request['id']}'),
+            const KeyValue('Статус замовлення', 'Оплачено'),
+            const KeyValue('Статус оплати', 'Оплачено', valueColor: ok),
+          ]),
+        ),
+        AppCard(
+          borderColor: sent ? line : const Color(0xFFF0C9A8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('Оцініть роботу майстра', style: h3),
+            const SizedBox(height: 4),
+            const Text('Поставте від 1 до 5 зірок. Коментар — за бажанням.', style: mutedText),
+            const SizedBox(height: 10),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              for (var i = 1; i <= 5; i++)
+                IconButton(
+                  iconSize: 38,
+                  onPressed: sent ? null : () => setState(() => score = i),
+                  icon: Icon(i <= score ? Icons.star_rounded : Icons.star_outline_rounded, color: i <= score ? choc : ls),
+                ),
+            ]),
+            if (!sent) ...[
+              LabeledField('Коментар (необов’язково)',
+                  TextField(controller: comment, maxLines: 3, decoration: const InputDecoration(hintText: 'Що вам сподобалося в роботі майстра?'))),
+              PrimaryButton(score == 0 ? 'Оберіть оцінку' : 'Надіслати оцінку', small: true, onPressed: score == 0 ? null : send),
+            ] else
+              const Text('Оцінку збережено. Дякуємо!', textAlign: TextAlign.center, style: TextStyle(color: ok, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+      ]),
+      bottomNavigationBar: Footer(children: [
+        PrimaryButton('Отримати квитанцію',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReceiptScreen(paymentId: p['id'] as int)))),
+        SecondaryButton('До моїх заявок', onPressed: () => Navigator.of(context).pop()),
+      ]),
+    );
+  }
+}
+
+class ReceiptScreen extends StatelessWidget {
+  final int paymentId;
+  const ReceiptScreen({super.key, required this.paymentId});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Квитанція')),
+      body: FutureBuilder<dynamic>(
+        future: Api.get('/api/payments/$paymentId/receipt'),
+        builder: (context, snap) {
+          if (snap.hasError) return EmptyState(icon: Icons.receipt_long_outlined, title: 'Квитанцію не знайдено', text: '${snap.error}');
+          if (!snap.hasData) return const Loading();
+          final q = Map<String, dynamic>.from(snap.data as Map);
+          final discount = (q['discount'] as num?) ?? 0;
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            AppCard(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
+              child: Column(children: [
+                const ResultMark(size: 56),
+                const SizedBox(height: 12),
+                const Text('ТЕСТОВИЙ РЕЖИМ LIQPAY', style: TextStyle(fontSize: 11, letterSpacing: 1, fontWeight: FontWeight.w700, color: choc)),
+                const SizedBox(height: 4),
+                const Text('Оплату підтверджено', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                const Text('Сервіс виклику побутових майстрів', style: smallMuted),
+                const SizedBox(height: 12),
+                Text(money(q['amount']), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+                const Divider(height: 28),
+                KeyValue('Номер замовлення', '${q['order_id']}'),
+                KeyValue('Заявка', '№${q['request_id']}'),
+                KeyValue('Послуга', '${q['category']}'),
+                KeyValue('Майстер', '${q['master']}'),
+                KeyValue('Дата і час', fmtDate(q['paid_at'])),
+                KeyValue('Вартість послуги', money(q['base_price'])),
+                if (discount > 0) KeyValue('Знижка ${q['promo_code'] ?? ''}', '−${money(discount)}'),
+                const KeyValue('Спосіб оплати', 'Картка (LiqPay)'),
+                KeyValue('Статус', '${q['status']}', valueColor: q['status'] == 'Оплачено' ? ok : null),
+                const SizedBox(height: 12),
+                const InfoNote('Це квитанція тестового платежу: реальні кошти не списувалися.',
+                    icon: Icons.info_outline, color: Color(0xFF8A5A00), background: Color(0xFFFFF3DC)),
+              ]),
+            ),
+          ]);
+        },
+      ),
+      bottomNavigationBar: Footer(children: [SecondaryButton('Готово', onPressed: () => Navigator.of(context).pop())]),
+    );
+  }
+}
+
+Future<void> reviewSheet(BuildContext context, int requestId) async {
+  int score = 0;
+  final text = TextEditingController();
+  final ok = await showSheet<bool>(
+      context,
+      (c, set) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('Оцініть роботу майстра', style: h2),
+            const SizedBox(height: 10),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              for (var i = 1; i <= 5; i++)
+                IconButton(
+                  iconSize: 40,
+                  onPressed: () => set(() => score = i),
+                  icon: Icon(i <= score ? Icons.star_rounded : Icons.star_outline_rounded, color: i <= score ? choc : ls),
+                ),
+            ]),
+            LabeledField('Коментар (необов’язково)', TextField(controller: text, maxLines: 3)),
+            PrimaryButton(score == 0 ? 'Оберіть оцінку' : 'Надіслати', onPressed: score == 0 ? null : () => Navigator.pop(c, true)),
+          ]));
+  if (ok != true || !context.mounted) return;
+  await runAction(context, () => Api.post('/api/reviews/requests/$requestId', {'score': score, 'text': text.text}),
+      done: 'Дякуємо! Рейтинг майстра оновлено.');
 }
 
 class MasterReviewsScreen extends StatelessWidget {
@@ -475,33 +1025,73 @@ class MasterReviewsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Рейтинг майстра')),
+      appBar: AppBar(title: const Text('Профіль майстра')),
       body: FutureBuilder<dynamic>(
         future: Api.get('/api/reviews/masters/$masterId'),
         builder: (context, snap) {
-          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          if (snap.hasError) return EmptyState(title: 'Не вдалося завантажити', text: '${snap.error}');
+          if (!snap.hasData) return const Loading();
           final d = snap.data as Map;
           final m = d['master'] as Map;
-          return ListView(padding: const EdgeInsets.all(16), children: [
-            Text(m['name'] as String, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-            Text('★ ${(m['rating'] as num).toStringAsFixed(1)} · ${m['rating_count']} відгуків'),
-            const Divider(),
-            for (final rv in d['reviews'] as List)
-              ListTile(
-                leading: Text('★${rv['score']}', style: const TextStyle(color: orange, fontWeight: FontWeight.bold)),
-                title: Text((rv['text'] as String).isEmpty ? 'Без коментаря' : rv['text'] as String),
-                subtitle: Text('${rv['client']} · ${fmtDate(rv['at'])}'),
+          final reviews = d['reviews'] as List;
+          return ListView(padding: const EdgeInsets.all(20), children: [
+            Row(children: [
+              Avatar(m['name'] as String, size: 64),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(m['name'] as String, style: h2),
+                  if (m['verified'] == true)
+                    const Row(children: [
+                      Icon(Icons.verified, color: ok, size: 18),
+                      SizedBox(width: 4),
+                      Text('Верифікований майстер', style: TextStyle(color: ok, fontWeight: FontWeight.w700, fontSize: 13)),
+                    ]),
+                ]),
+              ),
+            ]),
+            const SizedBox(height: 16),
+            Row(children: [
+              Expanded(child: _stat('★ ${(m['rating'] as num).toStringAsFixed(1)}', 'рейтинг')),
+              const SizedBox(width: 10),
+              Expanded(child: _stat('${m['rating_count']}', plural((m['rating_count'] as num).toInt(), 'відгук', 'відгуки', 'відгуків'))),
+            ]),
+            const SectionHead('Відгуки клієнтів'),
+            if (reviews.isEmpty) const Text('Відгуків ще немає.', style: mutedText),
+            for (final rv in reviews)
+              AppCard(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    for (var i = 1; i <= 5; i++)
+                      Icon(i <= (rv['score'] as num) ? Icons.star_rounded : Icons.star_outline_rounded, size: 18, color: choc),
+                    const Spacer(),
+                    Text(fmtDate(rv['at']), style: smallMuted),
+                  ]),
+                  const SizedBox(height: 6),
+                  Text((rv['text'] as String).isEmpty ? 'Без коментаря' : rv['text'] as String,
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text('${rv['client']}', style: smallMuted),
+                ]),
               ),
           ]);
         },
       ),
     );
   }
+
+  Widget _stat(String v, String label) => AppCard(
+        margin: EdgeInsets.zero,
+        child: Column(children: [
+          Text(v, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+          Text(label, style: smallMuted),
+        ]),
+      );
 }
 
 class ChatScreen extends StatefulWidget {
   final int requestId;
-  const ChatScreen({super.key, required this.requestId});
+  final String? title;
+  const ChatScreen({super.key, required this.requestId, this.title});
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -511,6 +1101,8 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Map<String, dynamic>> messages = [];
   final input = TextEditingController();
   Timer? timer;
+
+  static const quick = ['Добрий день!', 'Коли вам зручно?', 'Буду вчасно', 'Дякую!'];
 
   @override
   void initState() {
@@ -532,47 +1124,107 @@ class _ChatScreenState extends State<ChatScreen> {
     } catch (_) {}
   }
 
+  Future<void> send(String text) async {
+    if (text.trim().isEmpty) return;
+    await runAction(context, () async {
+      await Api.post('/api/requests/${widget.requestId}/messages', {'text': text.trim()});
+      input.clear();
+      await load();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final me = Api.me?['id'];
+    final title = widget.title ?? 'Чат';
     return Scaffold(
-      appBar: AppBar(title: Text('Чат · заявка №${widget.requestId}')),
+      appBar: AppBar(
+        title: Row(children: [
+          Avatar(title, size: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              Text('Заявка №${widget.requestId} · узгодження часу', style: const TextStyle(fontSize: 12, color: ls, fontWeight: FontWeight.w500)),
+            ]),
+          ),
+        ]),
+      ),
       body: Column(children: [
         Expanded(
-          child: ListView(padding: const EdgeInsets.all(12), children: [
-            for (final m in messages)
-              Align(
-                alignment: m['sender_id'] == me ? Alignment.centerRight : Alignment.centerLeft,
-                child: Container(
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  padding: const EdgeInsets.all(10),
-                  constraints: const BoxConstraints(maxWidth: 320),
-                  decoration: BoxDecoration(
-                      color: m['sender_id'] == me ? const Color(0xFFFFE9D9) : const Color(0xFFF0F4F8),
-                      borderRadius: BorderRadius.circular(12)),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(m['sender'] as String, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-                    Text(m['text'] as String),
-                  ]),
+          child: messages.isEmpty
+              ? const EmptyState(icon: Icons.chat_bubble_outline, title: 'Повідомлень ще немає', text: 'Узгодьте зручний час візиту майстра.')
+              : ListView(padding: const EdgeInsets.all(14), children: [
+                  for (final m in messages)
+                    Align(
+                      alignment: m['sender_id'] == me ? Alignment.centerRight : Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        constraints: const BoxConstraints(maxWidth: 290),
+                        decoration: BoxDecoration(
+                          color: m['sender_id'] == me ? choc : Colors.white,
+                          border: m['sender_id'] == me ? null : Border.all(color: line, width: 2),
+                          borderRadius: BorderRadius.only(
+                            topLeft: const Radius.circular(18),
+                            topRight: const Radius.circular(18),
+                            bottomLeft: Radius.circular(m['sender_id'] == me ? 18 : 4),
+                            bottomRight: Radius.circular(m['sender_id'] == me ? 4 : 18),
+                          ),
+                        ),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(m['text'] as String,
+                              style: TextStyle(color: m['sender_id'] == me ? Colors.white : ink, fontWeight: FontWeight.w500)),
+                          const SizedBox(height: 2),
+                          Text(fmtDate(m['at']).split(' ').last,
+                              style: TextStyle(fontSize: 11, color: m['sender_id'] == me ? const Color(0xFFFBE3D2) : muted)),
+                        ]),
+                      ),
+                    ),
+                ]),
+        ),
+        SizedBox(
+          height: 44,
+          child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+            for (final q in quick)
+              Padding(
+                padding: const EdgeInsets.only(right: 8, bottom: 6),
+                child: ActionChip(
+                  label: Text(q, style: const TextStyle(fontWeight: FontWeight.w600, color: ink)),
+                  backgroundColor: Colors.white,
+                  side: const BorderSide(color: line, width: 2),
+                  shape: const StadiumBorder(),
+                  onPressed: () => send(q),
                 ),
               ),
           ]),
         ),
-        SafeArea(
-          child: Row(children: [
-            Expanded(
-                child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: TextField(controller: input, decoration: const InputDecoration(hintText: 'Повідомлення')))),
-            IconButton(
-              icon: const Icon(Icons.send, color: orange),
-              onPressed: () => runAction(context, () async {
-                await Api.post('/api/requests/${widget.requestId}/messages', {'text': input.text});
-                input.clear();
-                await load();
-              }),
-            ),
-          ]),
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          child: SafeArea(
+            top: false,
+            child: Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: input,
+                  onSubmitted: send,
+                  decoration: InputDecoration(
+                    hintText: 'Повідомлення…',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: ls, width: 2)),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: ls, width: 2)),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: ink, width: 2)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: choc,
+                shape: const CircleBorder(),
+                child: IconButton(onPressed: () => send(input.text), icon: const Icon(Icons.send_rounded, color: Colors.white)),
+              ),
+            ]),
+          ),
         ),
       ]),
     );
@@ -588,13 +1240,34 @@ class NotificationsScreen extends StatelessWidget {
       title: 'Сповіщення',
       path: '/api/auth/me/notifications',
       empty: 'Сповіщень поки немає',
-      itemBuilder: (c, n, _) => Card(
-        child: ListTile(
-          leading: const Icon(Icons.notifications_active, color: orange),
-          title: Text(n['title'] as String),
-          subtitle: Text('${n['body']}\n${fmtDate(n['at'])}'),
-          isThreeLine: true,
+      emptyText: 'Тут з’являться нові заявки, відгуки майстрів і статуси оплат.',
+      emptyIcon: Icons.notifications_none,
+      itemBuilder: (c, n, _) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: ls, width: 2),
         ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(12)),
+            child: const Icon(Icons.notifications_active_outlined, color: choc, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(n['title'] as String, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(n['body'] as String, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              Text(fmtDate(n['at']), style: smallMuted),
+            ]),
+          ),
+        ]),
       ),
     );
   }
@@ -604,36 +1277,33 @@ Future<void> openTicketDialog(BuildContext context, {int? requestId, String kind
   final text = TextEditingController();
   final reqId = TextEditingController(text: requestId?.toString() ?? '');
   String k = kind;
-  final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-            builder: (c, set) => AlertDialog(
-              title: const Text('Звернення в підтримку'),
-              content: Column(mainAxisSize: MainAxisSize.min, children: [
-                DropdownButtonFormField<String>(
-                  value: k,
-                  items: const ['Питання', 'Скарга', 'Гарантія']
-                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                      .toList(),
-                  onChanged: (v) => set(() => k = v ?? k),
-                  decoration: const InputDecoration(labelText: 'Тип'),
+  final ok = await showSheet<bool>(
+      context,
+      (c, set) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('Звернення в підтримку', style: h2),
+            const SizedBox(height: 14),
+            Wrap(spacing: 8, children: [
+              for (final t in const ['Питання', 'Скарга', 'Гарантія'])
+                ChoiceChip(
+                  label: Text(t),
+                  selected: k == t,
+                  onSelected: (_) => set(() => k = t),
+                  selectedColor: ink,
+                  backgroundColor: Colors.white,
+                  showCheckmark: false,
+                  labelStyle: TextStyle(fontWeight: FontWeight.w700, color: k == t ? Colors.white : ink),
+                  side: BorderSide(color: k == t ? ink : line, width: 2),
+                  shape: const StadiumBorder(),
                 ),
-                TextField(
-                    controller: reqId,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Номер заявки (необов’язково)')),
-                TextField(controller: text, maxLines: 3, decoration: const InputDecoration(labelText: 'Опис')),
-              ]),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Скасувати')),
-                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Надіслати')),
-              ],
-            ),
-          ));
+            ]),
+            const SizedBox(height: 14),
+            LabeledField('Номер заявки (необов’язково)', TextField(controller: reqId, keyboardType: TextInputType.number)),
+            LabeledField('Опис', TextField(controller: text, maxLines: 4, decoration: const InputDecoration(hintText: 'Опишіть, що сталося'))),
+            PrimaryButton('Надіслати', onPressed: () => Navigator.pop(c, true)),
+          ]));
   if (ok != true || !context.mounted) return;
   await runAction(context, () async {
-    final t = await Api.post('/api/support/tickets',
-        {'kind': k, 'text': text.text, 'request_id': int.tryParse(reqId.text)});
+    final t = await Api.post('/api/support/tickets', {'kind': k, 'text': text.text, 'request_id': int.tryParse(reqId.text)});
     if (context.mounted && (t['warranty_decision'] as String).isNotEmpty) {
       showInfo(context, t['warranty_decision'] as String);
     }
@@ -651,27 +1321,41 @@ class SupportScreen extends StatelessWidget {
       title: 'Підтримка',
       path: '/api/support/tickets',
       empty: 'Звернень немає',
+      emptyText: 'Поставте питання, залиште скаргу або гарантійне звернення.',
+      emptyIcon: Icons.support_agent,
       floating: FloatingActionButton.extended(
         onPressed: () async {
           await openTicketDialog(context);
           key.currentState?.reload();
         },
         icon: const Icon(Icons.add),
-        label: const Text('Звернення'),
+        label: const Text('Звернення', style: TextStyle(fontWeight: FontWeight.w700)),
       ),
-      itemBuilder: (c, t, _) => Card(
-        child: ListTile(
-          title: Text('${t['kind']} · ${t['status']}'),
-          subtitle: Text('${t['text']}'
-              '${(t['warranty_decision'] as String).isNotEmpty ? '\nГарантія: ${t['warranty_decision']}' : ''}'
-              '${(t['reply'] as String).isNotEmpty ? '\nВідповідь: ${t['reply']}' : ''}'),
-        ),
+      itemBuilder: (c, t, _) => AppCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Pill(t['kind'] as String, color: infoBg),
+            const Spacer(),
+            StatusBadge(t['status'] as String),
+          ]),
+          const SizedBox(height: 10),
+          Text('${t['text']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+          if ((t['warranty_decision'] as String).isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('Гарантія: ${t['warranty_decision']}', style: mutedText),
+          ],
+          if ((t['reply'] as String).isNotEmpty) ...[
+            const SizedBox(height: 8),
+            InfoNote('Відповідь: ${t['reply']}', icon: Icons.support_agent),
+          ],
+        ]),
       ),
     );
   }
 }
 
-/// Профіль: ім'я, телефон, пароль; для майстра — навички, райони й анкета верифікації.
+// ---------------- Профіль ----------------
+
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -680,17 +1364,204 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  final name = TextEditingController();
-  final phone = TextEditingController();
+  bool get isMaster => Api.me?['role'] == 'master';
+
+  @override
+  void initState() {
+    super.initState();
+    Api.refreshMe().then((_) {
+      if (mounted) setState(() {});
+    }).catchError((_) {});
+  }
+
+  Future<void> open(Widget screen) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+    await Api.refreshMe();
+    if (mounted) setState(() {});
+  }
+
+  Widget item(IconData icon, String text, VoidCallback onTap, {Color color = ink, Widget? trailing}) => InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 17, horizontal: 4),
+          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: line))),
+          child: Row(children: [
+            Icon(icon, color: color),
+            const SizedBox(width: 14),
+            Expanded(child: Text(text, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: color))),
+            trailing ?? const Icon(Icons.chevron_right, color: muted),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final me = Api.me;
+    if (me == null) return const Scaffold(body: Loading());
+    final verified = me['verified'] == true;
+    return Scaffold(
+      appBar: AppBar(title: const Padding(padding: EdgeInsets.only(left: 16), child: Text('Профіль'))),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 24), children: [
+        Row(children: [
+          Avatar(me['name'] as String, size: 64),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(me['name'] as String, style: h2),
+              Text('${me['phone'] ?? me['email']}', style: mutedText),
+              if (isMaster) ...[
+                const SizedBox(height: 4),
+                Row(children: [
+                  Icon(verified ? Icons.verified : Icons.hourglass_top_rounded, size: 16, color: verified ? ok : choc),
+                  const SizedBox(width: 4),
+                  Text(verified ? 'Верифікований · ★ ${(me['rating'] as num).toStringAsFixed(1)}' : 'Ще не верифікований',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: verified ? ok : choc)),
+                ]),
+              ],
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 20),
+        item(Icons.person_outline, 'Особисті дані', () => open(const PersonalDataScreen())),
+        if (isMaster) ...[
+          item(Icons.handyman_outlined, 'Навички й райони', () => open(const SkillsScreen())),
+          item(Icons.verified_user_outlined, 'Верифікація', () => open(const VerificationScreen()),
+              trailing: verified ? const StatusBadge('Оплачено', label: 'Пройдено') : null),
+        ],
+        item(Icons.notifications_none, 'Сповіщення', () => open(const NotificationsScreen())),
+        item(Icons.support_agent, 'Підтримка', () => open(const SupportScreen())),
+        item(Icons.logout, 'Вийти', () {
+          Api.logout();
+          Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (route) => false);
+        }, color: err, trailing: const SizedBox()),
+      ]),
+    );
+  }
+}
+
+class PersonalDataScreen extends StatefulWidget {
+  const PersonalDataScreen({super.key});
+
+  @override
+  State<PersonalDataScreen> createState() => _PersonalDataScreenState();
+}
+
+class _PersonalDataScreenState extends State<PersonalDataScreen> {
+  final name = TextEditingController(text: Api.me?['name'] as String? ?? '');
+  final phone = TextEditingController(text: Api.me?['phone'] as String? ?? '');
   final password = TextEditingController();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Особисті дані')),
+        body: ListView(padding: const EdgeInsets.all(20), children: [
+          LabeledField('Email', TextField(controller: TextEditingController(text: '${Api.me?['email']}'), enabled: false)),
+          LabeledField("Ім'я та прізвище", TextField(controller: name)),
+          LabeledField('Телефон', TextField(controller: phone, keyboardType: TextInputType.phone)),
+          LabeledField('Новий пароль (необов’язково)', TextField(controller: password, obscureText: true)),
+        ]),
+        bottomNavigationBar: Footer(children: [
+          PrimaryButton('Зберегти', onPressed: () => runAction(context, () async {
+                await Api.put('/api/auth/me', {
+                  'name': name.text,
+                  'phone': phone.text,
+                  if (password.text.isNotEmpty) 'password': password.text,
+                });
+                password.clear();
+                await Api.refreshMe();
+              }, done: 'Профіль збережено')),
+        ]),
+      );
+}
+
+/// Навички й райони майстра (1.4): від них залежить, які нові заявки він бачить.
+class SkillsScreen extends StatefulWidget {
+  const SkillsScreen({super.key});
+
+  @override
+  State<SkillsScreen> createState() => _SkillsScreenState();
+}
+
+class _SkillsScreenState extends State<SkillsScreen> {
   Map<String, dynamic>? catalog;
-  Set<int> skills = {};
-  Set<int> districts = {};
+  Set<int> skills = {for (final s in (Api.me?['skills'] as List? ?? [])) s['id'] as int};
+  Set<int> districts = {for (final d in (Api.me?['districts'] as List? ?? [])) d['id'] as int};
+
+  @override
+  void initState() {
+    super.initState();
+    Api.get('/api/requests/catalog').then((c) {
+      if (mounted) setState(() => catalog = Map<String, dynamic>.from(c as Map));
+    });
+  }
+
+  Widget chip(String text, bool selected, VoidCallback onTap, {IconData? icon}) => Padding(
+        padding: const EdgeInsets.only(right: 8, bottom: 8),
+        child: FilterChip(
+          avatar: icon == null ? null : Icon(icon, size: 18, color: selected ? Colors.white : ink),
+          label: Text(text),
+          selected: selected,
+          onSelected: (_) => setState(onTap),
+          selectedColor: ink,
+          backgroundColor: Colors.white,
+          showCheckmark: false,
+          labelStyle: TextStyle(fontWeight: FontWeight.w700, color: selected ? Colors.white : ink),
+          side: BorderSide(color: selected ? ink : line, width: 2),
+          shape: const StadiumBorder(),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = catalog;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Навички й райони')),
+      body: c == null
+          ? const Loading()
+          : ListView(padding: const EdgeInsets.all(20), children: [
+              const InfoNote('Нові заявки приходять лише за вашими навичками й районами.'),
+              const SectionHead('Навички'),
+              Wrap(children: [
+                for (final cat in c['categories'] as List)
+                  chip(cat['name'] as String, skills.contains(cat['id']), () {
+                    final id = cat['id'] as int;
+                    skills.contains(id) ? skills.remove(id) : skills.add(id);
+                  }, icon: categoryIcon(cat['name'] as String)),
+              ]),
+              for (final city in c['cities'] as List) ...[
+                SectionHead('Райони · ${city['name']}'),
+                Wrap(children: [
+                  for (final d in city['districts'] as List)
+                    chip(d['name'] as String, districts.contains(d['id']), () {
+                      final id = d['id'] as int;
+                      districts.contains(id) ? districts.remove(id) : districts.add(id);
+                    }),
+                ]),
+              ],
+            ]),
+      bottomNavigationBar: Footer(children: [
+        PrimaryButton('Зберегти', onPressed: () => runAction(context, () async {
+              await Api.put('/api/auth/me/master-profile', {'category_ids': skills.toList(), 'district_ids': districts.toList()});
+              await Api.refreshMe();
+            }, done: 'Навички й райони збережено')),
+      ]),
+    );
+  }
+}
+
+/// Анкета для верифікації майстра (4.1) з документами у файловому сховищі.
+class VerificationScreen extends StatefulWidget {
+  const VerificationScreen({super.key});
+
+  @override
+  State<VerificationScreen> createState() => _VerificationScreenState();
+}
+
+class _VerificationScreenState extends State<VerificationScreen> {
   Map<String, dynamic>? application;
+  bool loaded = false;
   final about = TextEditingController();
   final List<String> docKeys = [];
-
-  bool get isMaster => Api.me?['role'] == 'master';
 
   @override
   void initState() {
@@ -699,18 +1570,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> load() async {
-    await Api.refreshMe();
-    final me = Api.me!;
-    name.text = me['name'] as String;
-    phone.text = (me['phone'] ?? '') as String;
-    if (isMaster) {
-      catalog = Map<String, dynamic>.from(await Api.get('/api/requests/catalog') as Map);
-      skills = {for (final s in me['skills'] as List) s['id'] as int};
-      districts = {for (final d in me['districts'] as List) d['id'] as int};
+    try {
       final a = await Api.get('/api/masters/application');
       application = a == null ? null : Map<String, dynamic>.from(a as Map);
-    }
-    if (mounted) setState(() {});
+    } catch (_) {}
+    if (mounted) setState(() => loaded = true);
   }
 
   Future<void> pickDocument() async {
@@ -726,108 +1590,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final me = Api.me;
+    final verified = Api.me?['verified'] == true;
+    final a = application;
+    final canSubmit = !verified && a?['status'] != 'На розгляді';
     return Scaffold(
-      appBar: AppBar(title: const Text('Профіль'), actions: [
-        IconButton(
-          icon: const Icon(Icons.logout),
-          onPressed: () {
-            Api.logout();
-            Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (_) => const LoginScreen()), (route) => false);
-          },
-        ),
-      ]),
-      body: me == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: const EdgeInsets.all(16), children: [
-              Text('${me['email']} · ${isMaster ? 'майстер' : 'клієнт'}', style: const TextStyle(color: Colors.black54)),
-              if (isMaster)
-                Text(me['verified'] == true ? '✓ Верифікований майстер · ★${(me['rating'] as num).toStringAsFixed(1)}' : 'Не верифікований',
-                    style: TextStyle(color: me['verified'] == true ? Colors.green.shade700 : orange)),
-              TextField(controller: name, decoration: const InputDecoration(labelText: "Ім'я")),
-              TextField(controller: phone, decoration: const InputDecoration(labelText: 'Телефон')),
-              TextField(
-                  controller: password,
-                  obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Новий пароль (необов’язково)')),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: () => runAction(context, () async {
-                  await Api.put('/api/auth/me', {
-                    'name': name.text,
-                    'phone': phone.text,
-                    if (password.text.isNotEmpty) 'password': password.text,
-                  });
-                  password.clear();
-                }, done: 'Профіль збережено'),
-                child: const Text('Зберегти профіль'),
-              ),
-              if (isMaster && catalog != null) ..._masterSection(),
+      appBar: AppBar(title: const Text('Верифікація')),
+      body: !loaded
+          ? const Loading()
+          : ListView(padding: const EdgeInsets.all(20), children: [
+              if (verified)
+                const InfoNote('Ваш профіль верифіковано. Клієнти бачать позначку біля вашого імені.',
+                    icon: Icons.verified, color: ok, background: okBg),
+              if (a != null)
+                AppCard(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      const Expanded(child: Text('Остання анкета', style: h3)),
+                      StatusBadge(a['status'] as String),
+                    ]),
+                    if ((a['admin_comment'] as String? ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text('Коментар адміністратора: ${a['admin_comment']}', style: mutedText),
+                    ],
+                  ]),
+                ),
+              if (canSubmit) ...[
+                const Text('Анкета майстра', style: h2),
+                const SizedBox(height: 4),
+                const Text('Адміністратор перевірить документи й підтвердить ваш профіль.', style: mutedText),
+                const SizedBox(height: 16),
+                LabeledField('Про себе, досвід',
+                    TextField(controller: about, maxLines: 4, decoration: const InputDecoration(hintText: 'Наприклад: 8 років досвіду, сантехніка й опалення'))),
+                SecondaryButton('Додати документ', icon: Icons.upload_file, onPressed: pickDocument),
+                const SizedBox(height: 8),
+                Text('Документів додано: ${docKeys.length}', style: smallMuted, textAlign: TextAlign.center),
+              ],
             ]),
+      bottomNavigationBar: canSubmit && loaded
+          ? Footer(children: [
+              PrimaryButton('Подати анкету', onPressed: () => runAction(context, () async {
+                    await Api.post('/api/masters/application', {'about': about.text, 'document_keys': docKeys});
+                    docKeys.clear();
+                    await load();
+                  }, done: 'Анкету надіслано адміністратору')),
+            ])
+          : null,
     );
-  }
-
-  List<Widget> _masterSection() {
-    final cats = catalog!['categories'] as List;
-    final cities = catalog!['cities'] as List;
-    return [
-      const Divider(height: 32),
-      const Text('Навички', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      Wrap(spacing: 6, children: [
-        for (final c in cats)
-          FilterChip(
-            label: Text(c['name'] as String),
-            selected: skills.contains(c['id']),
-            onSelected: (v) => setState(() => v ? skills.add(c['id'] as int) : skills.remove(c['id'])),
-          ),
-      ]),
-      const SizedBox(height: 12),
-      const Text('Райони роботи', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      for (final city in cities) ...[
-        Text(city['name'] as String),
-        Wrap(spacing: 6, children: [
-          for (final d in city['districts'] as List)
-            FilterChip(
-              label: Text(d['name'] as String),
-              selected: districts.contains(d['id']),
-              onSelected: (v) => setState(() => v ? districts.add(d['id'] as int) : districts.remove(d['id'])),
-            ),
-        ]),
-      ],
-      const SizedBox(height: 8),
-      FilledButton(
-        onPressed: () => runAction(context, () async {
-          await Api.put('/api/auth/me/master-profile',
-              {'category_ids': skills.toList(), 'district_ids': districts.toList()});
-          await Api.refreshMe();
-        }, done: 'Навички й райони збережено'),
-        child: const Text('Зберегти навички й райони'),
-      ),
-      const Divider(height: 32),
-      const Text('Анкета для верифікації', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      if (application != null)
-        Text('Остання анкета: ${application!['status']}'
-            '${(application!['admin_comment'] as String).isNotEmpty ? ' · ${application!['admin_comment']}' : ''}'),
-      if (Api.me?['verified'] != true && application?['status'] != 'На розгляді') ...[
-        TextField(controller: about, maxLines: 3, decoration: const InputDecoration(labelText: 'Про себе, досвід')),
-        const SizedBox(height: 8),
-        Row(children: [
-          OutlinedButton.icon(
-              onPressed: pickDocument, icon: const Icon(Icons.upload_file), label: const Text('Додати документ')),
-          const SizedBox(width: 8),
-          Text('Документів: ${docKeys.length}'),
-        ]),
-        const SizedBox(height: 8),
-        FilledButton(
-          onPressed: () => runAction(context, () async {
-            await Api.post('/api/masters/application', {'about': about.text, 'document_keys': docKeys});
-            docKeys.clear();
-            await load();
-          }, done: 'Анкету надіслано адміністратору'),
-          child: const Text('Подати анкету'),
-        ),
-      ],
-    ];
   }
 }
