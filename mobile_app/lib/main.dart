@@ -1,4 +1,5 @@
 // Мобільний застосунок [Контейнер: Flutter, Dart] — екрани клієнта і майстра.
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'api.dart';
@@ -20,6 +21,13 @@ class MasterServiceApp extends StatelessWidget {
       title: 'Сервіс виклику майстрів',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      // На компʼютері стрічки (категорії, фото) гортаються й мишкою, не лише пальцем.
+      scrollBehavior: const MaterialScrollBehavior().copyWith(dragDevices: {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+      }),
       // На широкому екрані застосунок показується у ширині телефона, як прототип 390 px.
       builder: (context, child) => ColoredBox(
         color: const Color(0xFFE4EAF2),

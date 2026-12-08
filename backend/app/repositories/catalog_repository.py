@@ -10,7 +10,7 @@ class CatalogRepository:
         self.db = db
 
     def categories(self, only_active: bool = True) -> list[Category]:
-        q = select(Category).order_by(Category.name)
+        q = select(Category).order_by(Category.id)  # порядок як у прототипі ПР 3
         if only_active:
             q = q.where(Category.active.is_(True))
         return list(self.db.scalars(q))

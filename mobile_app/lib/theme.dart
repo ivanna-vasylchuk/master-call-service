@@ -315,14 +315,28 @@ class InfoNote extends StatelessWidget {
 class SectionHead extends StatelessWidget {
   final String title;
   final String? hint;
-  const SectionHead(this.title, {super.key, this.hint});
+  final String? action;
+  final VoidCallback? onAction;
+  const SectionHead(this.title, {super.key, this.hint, this.action, this.onAction});
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: 22, bottom: 12),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
           Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
           if (hint != null) Text(hint!, style: smallMuted),
+          if (action != null)
+            InkWell(
+              onTap: onAction,
+              borderRadius: BorderRadius.circular(999),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(action!, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: choc)),
+                  const Icon(Icons.chevron_right, size: 18, color: choc),
+                ]),
+              ),
+            ),
         ]),
       );
 }

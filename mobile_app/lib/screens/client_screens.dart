@@ -125,7 +125,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> with SingleTickerPr
                 if (t.$2 != 'Гарантія на роботи') const SizedBox(width: 8),
               ],
             ]),
-            const SectionHead('Категорії', hint: 'Ціни у Києві'),
+            SectionHead('Категорії', action: 'Усі ${cats.length}', onAction: () => create()),
             SizedBox(
               height: 140,
               child: cats.isEmpty
