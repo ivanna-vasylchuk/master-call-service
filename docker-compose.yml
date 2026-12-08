@@ -1,0 +1,60 @@
+# Локальний запуск усіх контейнерів з діаграми рівня 2 однією командою:
+#   docker compose up --build
+# Мобільний застосунок: http://localhost:8080 · Веб-панель: http://localhost:8081 · API: http://localhost:8000/docs
+services:
+  postgres:            # База даних [PostgreSQL]
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: masters }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U app"], interval: 3s, retries: 20 }
+
+  redis:               # Черга завдань [Redis]
+    image: redis:7-alpine
+
+  minio:               # Файлове сховище [S3-сумісне] (+ кошик для резервних копій)
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment: { MINIO_ROOT_USER: minio, MINIO_ROOT_PASSWORD: minio12345 }
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [miniodata:/data]
+
+  api:                 # Backend API [Python, FastAPI]
+    build: ./backend
+    env_file: [{ path: .env, required: false }]
+    environment: &backend_env
+      DATABASE_URL: postgresql://app:app@postgres:5432/masters
+      REDIS_URL: redis://redis:6379/0
+      PUBLIC_API_URL: http://localhost:8000
+      MOBILE_APP_URL: http://localhost:8080
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_PUBLIC_ENDPOINT_URL: http://localhost:9000
+      S3_ACCESS_KEY: minio
+      S3_SECRET_KEY: minio12345
+      S3_REGION: us-east-1
+      BACKUP_BUCKET: master-service-backups
+      SERVICE_TOKEN: local-scheduler-token
+      API_INTERNAL_URL: http://api:8000
+    ports: ["8000:8000"]
+    depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_started }, minio: { condition: service_started } }
+
+  notification-worker: # Сервіс сповіщень [Python, Celery worker]
+    build: { context: ./backend, dockerfile: Dockerfile.worker }
+    env_file: [{ path: .env, required: false }]
+    environment: *backend_env
+    depends_on: [api]
+
+  scheduler:           # Планувальник фонових задач [Python, Celery beat]
+    build: { context: ./backend, dockerfile: Dockerfile.scheduler }
+    env_file: [{ path: .env, required: false }]
+    environment: *backend_env
+    depends_on: [api]
+
+  mobile-app:          # Мобільний застосунок [Flutter] — web-збірка
+    build: { context: ./mobile_app, args: { API_URL: "http://localhost:8000" } }
+    ports: ["8080:80"]
+
+  staff-panel:         # Веб-панель персоналу [React, TypeScript]
+    build: { context: ./staff_panel, args: { VITE_API_URL: "http://localhost:8000" } }
+    ports: ["8081:80"]
+
+volumes: { pgdata: {}, miniodata: {} }

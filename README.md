@@ -1,0 +1,235 @@
+# MVP «Сервіс виклику побутових майстрів»
+
+Практична робота 6 · Бузова Кіра, Рябоконь Катерина, Васильчук Іванна
+
+Працюючий прототип архітектури, яку ми спроєктували: усі 8 контейнерів рівня 2, усі 27 компонентів Backend API з рівня 3 і всі 43 функції логічної діаграми.
+
+- **Мобільний застосунок** (Flutter) — для клієнта й майстра. Для демонстрації збирається як веб-версія за посиланням.
+- **Веб-панель персоналу** (React + TypeScript) — для оператора підтримки й адміністратора.
+- **Backend API** (Python, FastAPI), **PostgreSQL**, **Redis**, **Сервіс сповіщень** (Celery worker), **Планувальник фонових задач** (Celery beat), **файлове сховище** (S3).
+
+## Демо-акаунти
+
+| Роль | Email | Пароль | 2FA |
+|---|---|---|---|
+| Клієнт | client@test.ua | client123 | — |
+| Майстер (верифікований) | master1@test.ua | master123 | — |
+| Майстер (верифікований) | master2@test.ua | master123 | — |
+| Майстер (анкета на розгляді) | master3@test.ua | master123 | — |
+| Оператор підтримки | operator@test.ua | operator123 | секрет `KZXW6YTBOJSWG33NNVQXEZLSMFZWK3TF` |
+| Адміністратор | admin@test.ua | admin123 | секрет `MFSG22LJNZ2W4ZLSORUW63TFNBXW4ZLT` |
+
+Для персоналу ввімкнено TOTP-2FA (АЗВ-6). Додайте секрет у Google Authenticator або іншу програму («Ввести ключ вручну») і вводьте 6-значний код при вході у веб-панель.
+
+Промокод для демо: `FIRST10` (−10 %). Місто: Київ, 10 районів. Категорії й ціни — тестові.
+
+## Відповідність діаграмам C4
+
+### Контейнери (рівень 2)
+
+| Контейнер | Технологія | Де в репозиторії | Сервіс на Railway |
+|---|---|---|---|
+| Мобільний застосунок | Flutter, Dart | `mobile_app/` | `mobile-app` |
+| Веб-панель персоналу | React, TypeScript | `staff_panel/` | `staff-panel` |
+| Backend API | Python, FastAPI | `backend/app/` (`Dockerfile`) | `api` |
+| База даних | PostgreSQL | `backend/app/models.py` | Postgres |
+| Файлове сховище | S3-сумісне | `adapters/file_storage_adapter.py` | Bucket |
+| Черга завдань | Redis | — | Redis |
+| Сервіс сповіщень | Python, Celery worker | `backend/notification_service/worker.py` (`Dockerfile.worker`) | `notification-worker` |
+| Планувальник фонових задач | Python, Celery beat | `backend/scheduler/beat.py` (`Dockerfile.scheduler`) | `scheduler` |
+
+### Компоненти Backend API (рівень 3)
+
+Папки за шарами: `routers/` — представлення, `services/` — бізнес-логіка, `repositories/` і `adapters/` — дані та інтеграції. Контролер викликає лише сервіс, сервіс — репозиторії й адаптери; викликів угору й в обхід шару немає.
+
+| Шар | Компонент на діаграмі | Файл |
+|---|---|---|
+| Представлення | Контролер автентифікації | `routers/auth_router.py` |
+| Представлення | Модуль автентифікації та авторизації | `security/auth_dependency.py` |
+| Представлення | Контролер заявок | `routers/requests_router.py` |
+| Представлення | Контролер майстрів | `routers/masters_router.py` |
+| Представлення | Контролер платежів | `routers/payments_router.py` |
+| Представлення | Контролер відгуків | `routers/reviews_router.py` |
+| Представлення | Контролер підтримки | `routers/support_router.py` |
+| Представлення | Контролер адміністрування | `routers/admin_router.py` |
+| Бізнес-логіка | Сервіс користувачів | `services/user_service.py` |
+| Бізнес-логіка | Сервіс заявок | `services/request_service.py` |
+| Бізнес-логіка | Сервіс підбору майстрів | `services/matching_service.py` |
+| Бізнес-логіка | Сервіс верифікації | `services/verification_service.py` |
+| Бізнес-логіка | Сервіс платежів | `services/payment_service.py` |
+| Бізнес-логіка | Сервіс рейтингу і відгуків | `services/rating_service.py` |
+| Бізнес-логіка | Сервіс підтримки | `services/support_service.py` |
+| Бізнес-логіка | Сервіс адміністрування | `services/admin_service.py` |
+| Бізнес-логіка | Журнал аудиту | `services/audit_log.py` |
+| Дані та інтеграції | Репозиторій користувачів і майстрів | `repositories/user_repository.py` |
+| Дані та інтеграції | Репозиторій заявок | `repositories/request_repository.py` |
+| Дані та інтеграції | Репозиторій каталогу | `repositories/catalog_repository.py` |
+| Дані та інтеграції | Репозиторій платежів | `repositories/payment_repository.py` |
+| Дані та інтеграції | Репозиторій відгуків і звернень | `repositories/review_support_repository.py` |
+| Дані та інтеграції | Репозиторій журналу аудиту | `repositories/audit_repository.py` |
+| Дані та інтеграції | Публікатор завдань | `adapters/task_publisher.py` |
+| Дані та інтеграції | Адаптер файлового сховища | `adapters/file_storage_adapter.py` |
+| Дані та інтеграції | Адаптер геокодування | `adapters/geocoding_adapter.py` |
+| Дані та інтеграції | Адаптер LiqPay | `adapters/liqpay_adapter.py` |
+
+Документація API з групами за контролерами: `https://<адреса-api>/docs`.
+
+## Функції логічної діаграми → код → екран
+
+| Функція | Код (сервіс) | Екран |
+|---|---|---|
+| 1.1 Реєстрація і вхід | `user_service.register/login` | застосунок: вхід; панель: вхід з 2FA |
+| 1.2 Керування профілем | `user_service.update_profile` | застосунок: Профіль |
+| 1.3 Ролі та права доступу | `security/auth_dependency.require_roles` | усі маршрути |
+| 1.4 Навички й райони майстра | `user_service.update_master_profile` | застосунок майстра: Профіль |
+| 2.1 Створення заявки | `request_service.create` | застосунок: Нова заявка |
+| 2.2 Фото несправності | `request_service.photo_upload_url` → сховище напряму | застосунок: Нова заявка |
+| 2.3 Діапазон цін категорії | `request_service.catalog_data`, `create` | застосунок: Нова заявка |
+| 2.4 Статус заявки | `request_repository.set_status` | застосунок: деталі заявки |
+| 2.5 Історія заявок | `request_service.history_for` | застосунок: Мої заявки / Мої роботи |
+| 2.6 Скасування заявки | `request_service.cancel` | застосунок: деталі заявки |
+| 2.7 Адреса і зона обслуговування | `request_service.create` + Адаптер геокодування | застосунок: Нова заявка |
+| 2.8 Виконано й остаточна ціна | `request_service.complete` | застосунок майстра: деталі заявки |
+| 3.1 Список майстрів району | `matching_service.masters_of_district`, `candidates` | застосунок: кандидати; панель: Заявки без майстра |
+| 3.2 Вибір майстра клієнтом | `matching_service.choose` | застосунок: кандидати |
+| 3.3 Прийняття / відхилення | `matching_service.accept/decline` | застосунок майстра: Нові заявки |
+| 3.4 Орієнтовний час робіт | `matching_service.accept(eta_hours)` | застосунок майстра |
+| 3.5 Узгодження часу в чаті | `request_service.send_message` | застосунок: Чат |
+| 3.6 Ручне призначення | `matching_service.assign_manually` | панель: Заявки без майстра |
+| 3.7 Нові заявки за навичками й районом | `matching_service.new_requests_for` | застосунок майстра: Нові заявки |
+| 3.8 Контакти лише обраному майстру | `request_service.contacts_visible` | застосунок майстра: деталі заявки |
+| 4.1 Подання анкети | `verification_service.submit` | застосунок майстра: Профіль |
+| 4.2 Розгляд анкети | `verification_service.decide` | панель: Анкети майстрів |
+| 4.3 Позначка верифікації | `verification_service.decide`, перевірка в підборі | панель + застосунок |
+| 5.1 Онлайн-оплата | `payment_service.checkout`, `handle_callback` | застосунок: Оплата |
+| 5.2 Комісія сервісу | `payment_service.quote` | панель: Платежі |
+| 5.3 Виплати майстрам | `payment_service.payout` | панель: Платежі (адміністратор) |
+| 5.4 Повернення коштів | `payment_service.refund` | панель: Платежі |
+| 5.5 Застосування промокоду | `payment_service.quote` | застосунок: Оплата |
+| 5.6 Квитанція про оплату | `payment_service.receipt` | застосунок: Квитанція |
+| 6.1 Відгук і оцінка | `rating_service.leave_review` | застосунок: Залишити відгук |
+| 6.2 Розрахунок рейтингу | `rating_service.leave_review` | — |
+| 6.3 Перегляд рейтингу | `rating_service.master_reviews` | застосунок: кандидати → рейтинг майстра |
+| 7.1 Звернення | `support_service.create` | застосунок: Підтримка |
+| 7.2 Обробка, консультації | `support_service.reply` | панель: Звернення |
+| 7.3 Скарги й гарантії | `support_service.create` (перевіряє початкову заявку) | застосунок + панель |
+| 8.1 Каталог послуг і цін | `admin_service.save_category/add_city/add_district` | панель: Каталог і райони |
+| 8.2 Акції та промокоди | `admin_service.save_promo` | панель: Промокоди |
+| 8.3 Блокування користувачів | `admin_service.set_blocked` | панель: Користувачі |
+| 10.1 Зміна статусу — клієнту | Публікатор у сервісах заявок, підбору, платежів | застосунок: Сповіщення |
+| 10.2 Нова заявка — майстру | `matching_service.announce_new_request` | застосунок майстра: Сповіщення |
+| 10.3 Вибір клієнта — майстру | `matching_service._assign` | застосунок майстра: Сповіщення |
+| 10.4 Нове повідомлення в чаті | `request_service.send_message` | застосунок: Сповіщення |
+| 10.5 Заявка без майстра 30 хв — оператору | Планувальник → `matching_service.escalate_unassigned` | панель: Заявки без майстра |
+| Журнал аудиту дій | `services/audit_log.py` | панель: Журнал аудиту |
+| Резервне копіювання 30 днів | `scheduler/beat.py: backup_database` | — |
+| Моніторинг доступності | `GET /health`, метрики Railway | — |
+
+## Зовнішні системи й демо-режим
+
+Кожен адаптер працює зі справжнім сервісом, якщо задано ключ, і має запасний режим, щоб демо не ламалося:
+
+- **LiqPay** (`LIQPAY_PUBLIC_KEY`, `LIQPAY_PRIVATE_KEY`, тестовий режим sandbox). Без ключів відкривається тестова сторінка оплати, яка надсилає callback з таким самим підписом; решта коду однакова.
+- **Google Maps** (`GOOGLE_MAPS_API_KEY`). Без ключа район обирається зі списку.
+- **Firebase Cloud Messaging** (`FCM_CREDENTIALS_JSON` — JSON сервісного акаунта Firebase). Сервіс сповіщень завжди зберігає сповіщення в таблицю, і застосунок показує їх у розділі «Сповіщення»; якщо FCM налаштовано, додатково надсилає push на зареєстровані пристрої.
+
+## Що з архітектури зроблено інакше і чому
+
+- **Мобільний застосунок** для демонстрації зібрано як веб-версію Flutter, щоб відкрити за посиланням. Push у застосунок через FCM потребує налаштування Firebase в самому застосунку, тому в MVP сповіщення показуються в розділі «Сповіщення».
+- **Виплати майстрам (5.3)**: тестовий режим LiqPay не переказує кошти на картку, тому виплата фіксується зі статусом «Очікує переказу». Це наше відкрите питання з презентації (API виплат LiqPay чи ручний банківський переказ).
+- **Діаграма розгортання.** На безкоштовному плані Railway немає репліки PostgreSQL з автоматичним перемиканням, CDN для веб-панелі й алертів моніторингу; другий екземпляр API залежить від плану. Балансування запитів і TLS дає сам Railway. Ці елементи є на діаграмі як рішення для продакшн-хмари (АЗВ-4).
+- **Сповіщення майстрам про нову заявку (10.2)**: Сервіс заявок викликає Сервіс підбору майстрів у межах шару бізнес-логіки, а той ставить завдання через Публікатор — як на діаграмі «Сервіс підбору → Публікатор: сповіщає майстрів».
+
+## Локальний запуск
+
+Потрібен Docker.
+
+```bash
+cp .env.example .env   # за бажанням впишіть ключі
+docker compose up --build
+```
+
+- Мобільний застосунок: http://localhost:8080
+- Веб-панель персоналу: http://localhost:8081
+- API і документація: http://localhost:8000/docs
+- Консоль MinIO (сховище): http://localhost:9001 (minio / minio12345)
+
+Тести бекенду (без Docker):
+
+```bash
+cd backend && pip install -r requirements.txt && pytest -q
+```
+
+## Розгортання на Railway
+
+Railway розгортає з GitHub-репозиторію; кожен контейнер з діаграми — окремий сервіс. Новий акаунт має 30-денний trial з одноразовим кредитом $5, картка не потрібна.
+
+1. Завантажте цей репозиторій на GitHub.
+2. На railway.com: **New Project → Deploy from GitHub repo** → оберіть репозиторій. Створиться перший сервіс; назвіть його `api` і в **Settings → Root Directory** вкажіть `backend`.
+3. У тому самому проєкті додайте: **+ New → Database → PostgreSQL**, **+ New → Database → Redis**, **+ New → Bucket** (два кошики: для файлів і для резервних копій).
+4. Додайте ще чотири сервіси з того самого репозиторію (**+ New → GitHub Repo**) і для кожного задайте Root Directory та змінну `RAILWAY_DOCKERFILE_PATH`, де потрібно:
+
+| Сервіс | Root Directory | `RAILWAY_DOCKERFILE_PATH` |
+|---|---|---|
+| `api` | `backend` | — (`Dockerfile`) |
+| `notification-worker` | `backend` | `Dockerfile.worker` |
+| `scheduler` | `backend` | `Dockerfile.scheduler` |
+| `staff-panel` | `staff_panel` | — |
+| `mobile-app` | `mobile_app` | — |
+
+5. Для `api`, `staff-panel` і `mobile-app`: **Settings → Networking → Generate Domain**.
+6. Змінні (**Variables**). Значення з `${{...}}` Railway підставляє сам.
+
+`api`:
+```
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+REDIS_URL=${{Redis.REDIS_URL}}
+JWT_SECRET=<довгий випадковий рядок>
+SERVICE_TOKEN=<інший випадковий рядок>
+PUBLIC_API_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}
+MOBILE_APP_URL=https://<домен mobile-app>
+CORS_ORIGINS=*
+S3_ENDPOINT_URL=<endpoint кошика файлів>
+S3_PUBLIC_ENDPOINT_URL=<той самий endpoint>
+S3_ACCESS_KEY=<ключ кошика>
+S3_SECRET_KEY=<секрет кошика>
+S3_BUCKET=<назва кошика файлів>
+S3_REGION=auto
+LIQPAY_PUBLIC_KEY=<sandbox>
+LIQPAY_PRIVATE_KEY=<sandbox>
+GOOGLE_MAPS_API_KEY=<необов'язково>
+```
+
+`notification-worker`:
+```
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+REDIS_URL=${{Redis.REDIS_URL}}
+FCM_CREDENTIALS_JSON=<необов'язково>
+```
+
+`scheduler`:
+```
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+REDIS_URL=${{Redis.REDIS_URL}}
+SERVICE_TOKEN=<той самий, що в api>
+API_INTERNAL_URL=https://<домен api>
+S3_ENDPOINT_URL=<endpoint кошика бекапів>
+S3_ACCESS_KEY=<ключ>
+S3_SECRET_KEY=<секрет>
+BACKUP_BUCKET=<назва кошика бекапів>
+```
+
+`staff-panel`: `VITE_API_URL=https://<домен api>`
+`mobile-app`: `API_URL=https://<домен api>`
+
+7. Після зміни змінних зробіть **Redeploy** для `staff-panel` і `mobile-app` (адреса API вшивається під час збирання). Збирання Flutter-застосунку триває кілька хвилин.
+8. Перевірте `https://<домен api>/health` → `{"status":"ok"}`.
+
+## Перевірка АЗВ-1 (час відповіді)
+
+```bash
+pip install locust
+locust -f backend/loadtest/locustfile.py --host https://<домен api> --users 50 --spawn-rate 10 --run-time 1m --headless
+```
+
+Результати (95-й перцентиль часу відповіді) запишіть сюди перед захистом.
