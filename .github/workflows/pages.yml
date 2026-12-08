@@ -1,0 +1,99 @@
+# Веб-панель персоналу і мобільний застосунок (web-збірка) -> GitHub Pages.
+# Backend API, сервіс сповіщень, планувальник, PostgreSQL і Redis працюють на Railway.
+name: Deploy frontends to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  API_URL: https://api-production-eb13a869.up.railway.app
+  BASE: /master-call-service
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build staff panel (React + TypeScript)
+        working-directory: staff_panel
+        env:
+          VITE_API_URL: ${{ env.API_URL }}
+        run: |
+          npm install
+          npx tsc -b
+          npx vite build --base="$BASE/staff/"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build mobile app (Flutter web)
+        working-directory: mobile_app
+        run: |
+          flutter create --platforms=web --project-name master_service_app .
+          flutter pub get
+          flutter build web --release --base-href "$BASE/app/" --dart-define=API_URL="$API_URL"
+
+      - name: Assemble site
+        run: |
+          mkdir -p site/staff site/app
+          cp -r staff_panel/dist/. site/staff/
+          cp -r mobile_app/build/web/. site/app/
+          touch site/.nojekyll
+          cat > site/index.html <<'EOF'
+          <!doctype html>
+          <html lang="uk">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Сервіс виклику побутових майстрів · MVP</title>
+            <style>
+              body { font-family: system-ui, sans-serif; max-width: 640px; margin: 64px auto; padding: 0 20px; color: #1f2937; }
+              h1 { font-size: 26px; margin-bottom: 4px; }
+              p { color: #6b7280; margin-top: 0; }
+              a.card { display: block; padding: 20px 24px; margin: 16px 0; border: 1px solid #e5e7eb; border-radius: 12px; text-decoration: none; color: inherit; }
+              a.card:hover { border-color: #2563eb; }
+              a.card b { display: block; font-size: 18px; margin-bottom: 4px; color: #2563eb; }
+            </style>
+          </head>
+          <body>
+            <h1>Сервіс виклику побутових майстрів</h1>
+            <p>MVP · Практична робота 6</p>
+            <a class="card" href="app/"><b>Мобільний застосунок</b>Клієнт і майстер (Flutter, web-збірка)</a>
+            <a class="card" href="staff/"><b>Веб-панель персоналу</b>Оператор і адміністратор (React, TypeScript)</a>
+            <a class="card" href="https://api-production-eb13a869.up.railway.app/docs"><b>Backend API</b>Документація маршрутів (FastAPI, Railway)</a>
+          </body>
+          </html>
+          EOF
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
