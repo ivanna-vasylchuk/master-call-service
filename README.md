@@ -5,38 +5,49 @@
 Працюючий прототип архітектури, яку ми спроєктували: усі 8 контейнерів рівня 2, усі 27 компонентів Backend API з рівня 3 і всі 43 функції логічної діаграми.
 
 - **Мобільний застосунок** (Flutter) — для клієнта й майстра. Для демонстрації збирається як веб-версія за посиланням.
-- **Веб-панель персоналу** (React + TypeScript) — для оператора підтримки й адміністратора.
+- **Веб-панель персоналу** (React + TypeScript, компоненти shadcn/ui на Tailwind) — для оператора підтримки й адміністратора.
 - **Backend API** (Python, FastAPI), **PostgreSQL**, **Redis**, **Сервіс сповіщень** (Celery worker), **Планувальник фонових задач** (Celery beat), **файлове сховище** (S3).
+
+Дизайн мобільного застосунку повторює прототипи ПР 3 (палітра Lightsteel Blue / Chocolate / Ink, шрифт Montserrat, екрани трьох use-case’ів). Веб-панель — у тій самій палітрі.
+
+## Посилання
+
+| Що | Адреса |
+|---|---|
+| Стартова сторінка MVP | https://ivanna-vasylchuk.github.io/master-call-service/ |
+| Мобільний застосунок (веб-збірка Flutter) | https://ivanna-vasylchuk.github.io/master-call-service/app/ |
+| Веб-панель персоналу | https://ivanna-vasylchuk.github.io/master-call-service/staff/ |
+| Backend API і документація | https://api-production-eb13a869.up.railway.app/docs |
 
 ## Демо-акаунти
 
 | Роль | Email | Пароль | 2FA |
 |---|---|---|---|
-| Клієнт | client@test.ua | client123 | — |
-| Майстер (верифікований) | master1@test.ua | master123 | — |
-| Майстер (верифікований) | master2@test.ua | master123 | — |
-| Майстер (анкета на розгляді) | master3@test.ua | master123 | — |
+| Клієнт Олексій Коваленко | client@test.ua | client123 | — |
+| Майстер Олег Литвиненко (Сантехніка, Ремонт техніки · Оболонський, Шевченківський) | master1@test.ua | master123 | — |
+| Майстер Ігор Бондар (Сантехніка, Електрика · Оболонський, Подільський) | master2@test.ua | master123 | — |
+| Майстер Андрій Ткаченко (анкета на розгляді) | master3@test.ua | master123 | — |
 | Оператор підтримки | operator@test.ua | operator123 | секрет `KZXW6YTBOJSWG33NNVQXEZLSMFZWK3TF` |
 | Адміністратор | admin@test.ua | admin123 | секрет `MFSG22LJNZ2W4ZLSORUW63TFNBXW4ZLT` |
 
 Для персоналу ввімкнено TOTP-2FA (АЗВ-6). Додайте секрет у Google Authenticator або іншу програму («Ввести ключ вручну») і вводьте 6-значний код при вході у веб-панель.
 
-Промокод для демо: `FIRST10` (−10 %). Місто: Київ, 10 районів. Категорії й ціни — тестові.
+Як у прототипі: промокод `MASTER10` (−10 %), місто Київ з 10 районами, 8 категорій послуг з екрана «Крок 1/4. Категорія». Діапазон ціни категорії — від найдешевшої до найдорожчої роботи прототипу (наприклад, Сантехніка 300–1500 грн).
 
 ## Відповідність діаграмам C4
 
 ### Контейнери (рівень 2)
 
-| Контейнер | Технологія | Де в репозиторії | Сервіс на Railway |
+| Контейнер | Технологія | Де в репозиторії | Де працює |
 |---|---|---|---|
-| Мобільний застосунок | Flutter, Dart | `mobile_app/` | `mobile-app` |
-| Веб-панель персоналу | React, TypeScript | `staff_panel/` | `staff-panel` |
-| Backend API | Python, FastAPI | `backend/app/` (`Dockerfile`) | `api` |
-| База даних | PostgreSQL | `backend/app/models.py` | Postgres |
-| Файлове сховище | S3-сумісне | `adapters/file_storage_adapter.py` | Bucket |
-| Черга завдань | Redis | — | Redis |
-| Сервіс сповіщень | Python, Celery worker | `backend/notification_service/worker.py` (`Dockerfile.worker`) | `notification-worker` |
-| Планувальник фонових задач | Python, Celery beat | `backend/scheduler/beat.py` (`Dockerfile.scheduler`) | `scheduler` |
+| Мобільний застосунок | Flutter, Dart | `mobile_app/` | GitHub Pages, `/app/` |
+| Веб-панель персоналу | React, TypeScript, shadcn/ui | `staff_panel/` | GitHub Pages, `/staff/` |
+| Backend API | Python, FastAPI | `backend/app/` (`Dockerfile`) | Railway: `api` |
+| База даних | PostgreSQL | `backend/app/models.py` | Railway: Postgres |
+| Файлове сховище | S3-сумісне | `adapters/file_storage_adapter.py` | Railway: Bucket |
+| Черга завдань | Redis | — | Railway: Redis |
+| Сервіс сповіщень | Python, Celery worker | `backend/notification_service/worker.py` (`Dockerfile.worker`) | Railway: `notification-worker` |
+| Планувальник фонових задач | Python, Celery beat | `backend/scheduler/beat.py` (`Dockerfile.scheduler`) | Railway: `scheduler` |
 
 ### Компоненти Backend API (рівень 3)
 
@@ -137,7 +148,8 @@
 
 - **Мобільний застосунок** для демонстрації зібрано як веб-версію Flutter, щоб відкрити за посиланням. Push у застосунок через FCM потребує налаштування Firebase в самому застосунку, тому в MVP сповіщення показуються в розділі «Сповіщення».
 - **Виплати майстрам (5.3)**: тестовий режим LiqPay не переказує кошти на картку, тому виплата фіксується зі статусом «Очікує переказу». Це наше відкрите питання з презентації (API виплат LiqPay чи ручний банківський переказ).
-- **Діаграма розгортання.** На безкоштовному плані Railway немає репліки PostgreSQL з автоматичним перемиканням, CDN для веб-панелі й алертів моніторингу; другий екземпляр API залежить від плану. Балансування запитів і TLS дає сам Railway. Ці елементи є на діаграмі як рішення для продакшн-хмари (АЗВ-4).
+- **Діаграма розгортання.** Серверні контейнери (Backend API, Сервіс сповіщень, Планувальник фонових задач, PostgreSQL, Redis) працюють на Railway, балансування й TLS дає сама платформа. Обидва клієнтські контейнери — статичні файли, тому їх роздає GitHub Pages (статичний хостинг з CDN, як вузол «CDN — файли веб-панелі» на діаграмі). На пробному плані Railway немає репліки PostgreSQL з автоматичним перемиканням і алертів моніторингу, а другий екземпляр API залежить від плану: ці елементи є на діаграмі як рішення для продакшн-хмари (АЗВ-4).
+- **Ціни (2.3).** У прототипі ціна показана для кожного виду роботи (заміна змішувача 400–700 грн); у MVP каталог зберігає діапазон для категорії, як у таблиці «Репозиторій каталогу — категорії, ціни». Остаточна ціна так само не може вийти за діапазон.
 - **Сповіщення майстрам про нову заявку (10.2)**: Сервіс заявок викликає Сервіс підбору майстрів у межах шару бізнес-логіки, а той ставить завдання через Публікатор — як на діаграмі «Сервіс підбору → Публікатор: сповіщає майстрів».
 
 ## Локальний запуск
@@ -160,25 +172,20 @@ docker compose up --build
 cd backend && pip install -r requirements.txt && pytest -q
 ```
 
-## Розгортання на Railway
+## Розгортання
 
-Railway розгортає з GitHub-репозиторію; кожен контейнер з діаграми — окремий сервіс. Новий акаунт має 30-денний trial з одноразовим кредитом $5, картка не потрібна.
+Серверна частина — на Railway (кожен серверний контейнер з діаграми — окремий сервіс), клієнтська — на GitHub Pages.
 
-1. Завантажте цей репозиторій на GitHub.
-2. На railway.com: **New Project → Deploy from GitHub repo** → оберіть репозиторій. Створиться перший сервіс; назвіть його `api` і в **Settings → Root Directory** вкажіть `backend`.
-3. У тому самому проєкті додайте: **+ New → Database → PostgreSQL**, **+ New → Database → Redis**, **+ New → Bucket** (два кошики: для файлів і для резервних копій).
-4. Додайте ще чотири сервіси з того самого репозиторію (**+ New → GitHub Repo**) і для кожного задайте Root Directory та змінну `RAILWAY_DOCKERFILE_PATH`, де потрібно:
+### Railway
 
-| Сервіс | Root Directory | `RAILWAY_DOCKERFILE_PATH` |
-|---|---|---|
-| `api` | `backend` | — (`Dockerfile`) |
-| `notification-worker` | `backend` | `Dockerfile.worker` |
-| `scheduler` | `backend` | `Dockerfile.scheduler` |
-| `staff-panel` | `staff_panel` | — |
-| `mobile-app` | `mobile_app` | — |
+Новий акаунт має 30-денний trial з кредитом $5, картка не потрібна; trial дозволяє 5 сервісів у проєкті, тому фронтенди винесено на GitHub Pages.
 
-5. Для `api`, `staff-panel` і `mobile-app`: **Settings → Networking → Generate Domain**.
-6. Змінні (**Variables**). Значення з `${{...}}` Railway підставляє сам.
+1. **New Project → Deploy from GitHub repo** → цей репозиторій. Сервіс назвати `api`, у **Settings → Root Directory** — `backend`.
+2. **+ Add → Database → PostgreSQL** і **+ Add → Database → Redis**.
+3. Ще два сервіси з того самого репозиторію (**+ Add → GitHub Repo**), Root Directory `backend`: `notification-worker` і `scheduler`.
+4. Файлове сховище: **+ Add → Bucket**. Один кошик ділять фото, документи й бекапи (бекапи лежать у папці `backups/`).
+5. Для `api`: **Settings → Networking → Generate Domain**.
+6. Змінні (**Variables → Raw Editor**). Значення з `${{...}}` Railway підставляє сам; ключі кошика — з вкладки **Credentials** кошика.
 
 `api`:
 ```
@@ -186,22 +193,23 @@ DATABASE_URL=${{Postgres.DATABASE_URL}}
 REDIS_URL=${{Redis.REDIS_URL}}
 JWT_SECRET=<довгий випадковий рядок>
 SERVICE_TOKEN=<інший випадковий рядок>
-PUBLIC_API_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}
-MOBILE_APP_URL=https://<домен mobile-app>
 CORS_ORIGINS=*
-S3_ENDPOINT_URL=<endpoint кошика файлів>
+PUBLIC_API_URL=https://api-production-eb13a869.up.railway.app
+MOBILE_APP_URL=https://ivanna-vasylchuk.github.io/master-call-service/app/
+S3_ENDPOINT_URL=<endpoint кошика>
 S3_PUBLIC_ENDPOINT_URL=<той самий endpoint>
 S3_ACCESS_KEY=<ключ кошика>
 S3_SECRET_KEY=<секрет кошика>
-S3_BUCKET=<назва кошика файлів>
+S3_BUCKET=<назва кошика>
 S3_REGION=auto
-LIQPAY_PUBLIC_KEY=<sandbox>
-LIQPAY_PRIVATE_KEY=<sandbox>
+LIQPAY_PUBLIC_KEY=<sandbox, необов'язково>
+LIQPAY_PRIVATE_KEY=<sandbox, необов'язково>
 GOOGLE_MAPS_API_KEY=<необов'язково>
 ```
 
 `notification-worker`:
 ```
+RAILWAY_DOCKERFILE_PATH=Dockerfile.worker
 DATABASE_URL=${{Postgres.DATABASE_URL}}
 REDIS_URL=${{Redis.REDIS_URL}}
 FCM_CREDENTIALS_JSON=<необов'язково>
@@ -209,21 +217,22 @@ FCM_CREDENTIALS_JSON=<необов'язково>
 
 `scheduler`:
 ```
+RAILWAY_DOCKERFILE_PATH=Dockerfile.scheduler
 DATABASE_URL=${{Postgres.DATABASE_URL}}
 REDIS_URL=${{Redis.REDIS_URL}}
 SERVICE_TOKEN=<той самий, що в api>
-API_INTERNAL_URL=https://<домен api>
-S3_ENDPOINT_URL=<endpoint кошика бекапів>
-S3_ACCESS_KEY=<ключ>
-S3_SECRET_KEY=<секрет>
-BACKUP_BUCKET=<назва кошика бекапів>
+API_INTERNAL_URL=https://api-production-eb13a869.up.railway.app
+S3_ENDPOINT_URL=<endpoint кошика>
+S3_ACCESS_KEY=<ключ кошика>
+S3_SECRET_KEY=<секрет кошика>
+BACKUP_BUCKET=<назва кошика>
 ```
 
-`staff-panel`: `VITE_API_URL=https://<домен api>`
-`mobile-app`: `API_URL=https://<домен api>`
+Перевірка: `https://api-production-eb13a869.up.railway.app/health` → `{"status":"ok"}`.
 
-7. Після зміни змінних зробіть **Redeploy** для `staff-panel` і `mobile-app` (адреса API вшивається під час збирання). Збирання Flutter-застосунку триває кілька хвилин.
-8. Перевірте `https://<домен api>/health` → `{"status":"ok"}`.
+### GitHub Pages
+
+`.github/workflows/pages.yml` на кожен коміт у `main` збирає веб-панель (`npm run build`) і Flutter-застосунок (`flutter build web`) з адресою API і публікує їх: `/staff/` і `/app/`. Одноразово: **Settings → Pages → Source: GitHub Actions**. Адреса API задається в змінній `API_URL` на початку workflow.
 
 ## Перевірка АЗВ-1 (час відповіді)
 

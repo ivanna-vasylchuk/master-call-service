@@ -6,7 +6,7 @@ from app.adapters.liqpay_adapter import LiqPayAdapter
 def _catalog(c):
     cat = c.get("/api/requests/catalog").json()
     plumbing = next(x for x in cat["categories"] if x["name"] == "Сантехніка")
-    district = next(d for d in cat["cities"][0]["districts"] if d["name"] == "Шевченківський")
+    district = next(d for d in cat["cities"][0]["districts"] if d["name"] == "Оболонський")
     return plumbing, district
 
 
@@ -46,11 +46,11 @@ def test_full_flow_request_choose_pay_review(client, h):
 
     cands = client.get(f"/api/masters/requests/{req['id']}/candidates", headers=h["client"]).json()
     assert len(cands) == 2
-    m1_id = next(c["master"]["id"] for c in cands if c["master"]["name"].startswith("Андрій"))
+    m1_id = next(c["master"]["id"] for c in cands if c["master"]["name"].startswith("Олег"))
     r = client.post(f"/api/masters/requests/{req['id']}/choose/{m1_id}", headers=h["client"])
     assert r.status_code == 200 and r.json()["status"] == "Майстра обрано"
     r = client.get(f"/api/requests/{req['id']}", headers=h["m1"]).json()
-    assert r["client"]["phone"] == "+380501112233"
+    assert r["client"]["phone"] == "+380676767676"
     kinds = [p["kind"] for p in task_publisher.published]
     assert "chosen" in kinds and "not_chosen" in kinds
 
@@ -64,12 +64,12 @@ def test_full_flow_request_choose_pay_review(client, h):
     assert client.post(f"/api/requests/{req['id']}/complete", headers=h["m1"], json={"final_price": 1000}).status_code == 200
 
     # 5.5, 5.2: промокод і комісія
-    q = client.get(f"/api/payments/requests/{req['id']}/quote?promo_code=FIRST10", headers=h["client"]).json()
+    q = client.get(f"/api/payments/requests/{req['id']}/quote?promo_code=MASTER10", headers=h["client"]).json()
     assert q["amount"] == 900 and q["commission"] == 100
 
     # 5.1: оплата; callback (демо-режим LiqPay, той самий підпис)
     co = client.post(f"/api/payments/requests/{req['id']}/checkout", headers=h["client"],
-                     json={"promo_code": "FIRST10"}).json()
+                     json={"promo_code": "MASTER10"}).json()
     assert co["demo"] is True
     a = LiqPayAdapter()
     info = a.decode(co["data"])
@@ -84,7 +84,7 @@ def test_full_flow_request_choose_pay_review(client, h):
     assert client.post(f"/api/payments/requests/{req['id']}/checkout", headers=h["client"], json={}).status_code == 400
     # 5.6: квитанція
     rec = client.get(f"/api/payments/{co['payment_id']}/receipt", headers=h["client"]).json()
-    assert rec["amount"] == 900 and rec["promo_code"] == "FIRST10"
+    assert rec["amount"] == 900 and rec["promo_code"] == "MASTER10"
 
     # 6.1–6.3: відгук і рейтинг
     assert client.post(f"/api/reviews/requests/{req['id']}", headers=h["client"], json={"score": 5, "text": "Супер"}).status_code == 200
@@ -131,7 +131,7 @@ def test_unassigned_escalation_and_manual_assign(client, h):
 
 def test_verification_and_blocking(client, h):
     apps = client.get("/api/masters/applications?status=На розгляді", headers=h["admin"]).json()
-    app_id = next(a["id"] for a in apps if a["master"]["name"] == "Віктор Новачок")
+    app_id = next(a["id"] for a in apps if a["master"]["name"] == "Андрій Ткаченко")
     assert client.post(f"/api/masters/applications/{app_id}/decision", headers=h["admin"],
                        json={"approve": True}).json()["status"] == "Схвалено"
     assert client.get("/api/auth/me", headers=h["m3"]).json()["verified"] is True

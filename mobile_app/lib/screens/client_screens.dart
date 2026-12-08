@@ -168,7 +168,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> with SingleTickerPr
                 const SizedBox(width: 12),
                 const Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Знижка на перше замовлення', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    Text('Знижка 10% на замовлення', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                     SizedBox(height: 3),
                     Text('Введіть промокод під час оплати', style: TextStyle(fontSize: 12, color: Color(0xFF3B5568), fontWeight: FontWeight.w500)),
                   ]),
@@ -176,7 +176,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> with SingleTickerPr
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-                  child: const Text('FIRST10', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: .5, fontSize: 13)),
+                  child: const Text('MASTER10', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: .5, fontSize: 13)),
                 ),
               ]),
             ),

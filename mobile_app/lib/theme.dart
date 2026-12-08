@@ -121,12 +121,14 @@ IconData categoryIcon(String name) {
   final n = name.toLowerCase();
   if (n.contains('сантех')) return Icons.plumbing;
   if (n.contains('електр')) return Icons.electrical_services;
-  if (n.contains('меблі')) return Icons.chair_outlined;
   if (n.contains('технік')) return Icons.local_laundry_service_outlined;
-  if (n.contains('двер') || n.contains('замк')) return Icons.door_front_door_outlined;
-  if (n.contains('вікн')) return Icons.window_outlined;
+  if (n.contains('дрібн')) return Icons.handyman_outlined;
   if (n.contains('клін') || n.contains('приби')) return Icons.cleaning_services_outlined;
+  if (n.contains('оздоб')) return Icons.format_paint_outlined;
+  if (n.contains('вікн')) return Icons.window_outlined;
   if (n.contains('кондиц') || n.contains('опален')) return Icons.ac_unit;
+  if (n.contains('меблі')) return Icons.chair_outlined;
+  if (n.contains('двер') || n.contains('замк')) return Icons.door_front_door_outlined;
   return Icons.handyman_outlined;
 }
 

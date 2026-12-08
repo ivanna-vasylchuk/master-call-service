@@ -55,12 +55,12 @@ def backup_database():
         s3.head_bucket(Bucket=bucket)
     except Exception:
         s3.create_bucket(Bucket=bucket)
-    name = f"backup-{dt.datetime.utcnow():%Y-%m-%d-%H%M}.sql.gz"
+    name = f"backups/backup-{dt.datetime.utcnow():%Y-%m-%d-%H%M}.sql.gz"  # окрема папка: кошик можна ділити з фото
     with tempfile.NamedTemporaryFile(suffix=".sql.gz") as f:
         subprocess.run(f"pg_dump '{url}' | gzip > {f.name}", shell=True, check=True)
         s3.upload_file(f.name, bucket, name)
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=30)
-    for obj in s3.list_objects_v2(Bucket=bucket).get("Contents", []):
+    for obj in s3.list_objects_v2(Bucket=bucket, Prefix="backups/").get("Contents", []):
         if obj["LastModified"] < cutoff:
             s3.delete_object(Bucket=bucket, Key=obj["Key"])
     log.info("Бекап збережено: %s", name)
