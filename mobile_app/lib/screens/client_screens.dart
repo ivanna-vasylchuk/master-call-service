@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../api.dart';
 import '../main.dart';
+import '../widgets_map.dart';
 import 'common_screens.dart';
 
 /// Головна клієнта: привітання, банер «Майстер до вас — сьогодні», переваги, категорії, промокод.
@@ -519,6 +520,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
               child: LabeledField(
                 'Район',
                 DropdownButtonFormField<int>(
+                  key: ValueKey(districtId),
                   initialValue: districtId,
                   isExpanded: true,
                   borderRadius: BorderRadius.circular(14),
@@ -536,8 +538,21 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
               ),
             ),
           ]),
-          const InfoNote('Обслуговуємо всі 10 районів Києва. Якщо Google Maps знайде адресу, район визначиться автоматично.',
-              icon: Icons.map_outlined),
+          KyivMap(
+            selected: districts.where((d) => d['id'] == districtId).map((d) => d['name'] as String).firstOrNull,
+            error: districtError != null,
+            onSelect: (name) {
+              String n(String s) => s.replaceAll('’', "'").toLowerCase();
+              final match = districts.where((d) => n(d['name'] as String) == n(name));
+              if (match.isEmpty) return;
+              setState(() {
+                districtId = match.first['id'] as int;
+                districtError = null;
+              });
+            },
+          ),
+          const SizedBox(height: 10),
+          const Text('Торкніться району на карті або оберіть його зі списку. Обслуговуємо всі 10 районів Києва.', style: smallMuted),
         ]);
     }
   }
