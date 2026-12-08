@@ -149,3 +149,42 @@ def test_admin_catalog_new_city_without_code(client, h):
     assert any(c["name"] == "Львів" and c["districts"] for c in cat["cities"])
     p = client.post("/api/admin/promo-codes", headers=h["admin"], json={"code": "winter", "percent": 15}).json()
     assert p["code"] == "WINTER"
+
+
+def test_use_case_business_rules(client, h):
+    """Правила з use-case’ів ПР 2: скасування до «Підтверджена», 7а/7б, без повторного платежу."""
+    # прийняти скасовану заявку не можна (розширення 7а прийняття)
+    req = _new_request(client, h)
+    assert client.post(f"/api/requests/{req['id']}/cancel", headers=h["client"]).status_code == 200
+    r = client.post(f"/api/masters/requests/{req['id']}/accept", headers=h["m1"], json={"eta_hours": 1})
+    assert r.status_code == 400 and r.json()["detail"] == "Заявку скасовано клієнтом"
+
+    # після вибору майстра («Підтверджена») скасувати вже не можна
+    req = _new_request(client, h)
+    client.post(f"/api/masters/requests/{req['id']}/accept", headers=h["m1"], json={"eta_hours": 1})
+    m1 = client.get("/api/auth/me", headers=h["m1"]).json()["id"]
+    assert client.post(f"/api/masters/requests/{req['id']}/choose/{m1}", headers=h["client"]).status_code == 200
+    assert client.post(f"/api/requests/{req['id']}/cancel", headers=h["client"]).status_code == 400
+    # 7б: інший майстер не може прийняти підтверджену заявку
+    r = client.post(f"/api/masters/requests/{req['id']}/accept", headers=h["m2"], json={"eta_hours": 1})
+    assert r.json()["detail"] == "Заявка вже неактивна"
+
+    # поки платіж очікує підтвердження, новий не створюється (спецвимога 6 оплати)
+    client.post(f"/api/requests/{req['id']}/complete", headers=h["m1"], json={"final_price": 500})
+    a = client.post(f"/api/payments/requests/{req['id']}/checkout", headers=h["client"], json={}).json()
+    b = client.post(f"/api/payments/requests/{req['id']}/checkout", headers=h["client"], json={}).json()
+    assert a["payment_id"] == b["payment_id"]
+    assert len(client.get(f"/api/payments/requests/{req['id']}", headers=h["client"]).json()) == 1
+    # з іншою сумою (промокод) — відмова, доки перша спроба не завершилася
+    r = client.post(f"/api/payments/requests/{req['id']}/checkout", headers=h["client"], json={"promo_code": "MASTER10"})
+    assert r.status_code == 400
+
+    # 7а створення: у районі немає майстрів — заявка одразу в операторів
+    cat = client.get("/api/requests/catalog").json()
+    cleaning = next(x for x in cat["categories"] if x["name"] == "Клінінгові послуги")
+    district = next(d for d in cat["cities"][0]["districts"] if d["name"] == "Дарницький")
+    r = client.post("/api/requests", headers=h["client"], json={
+        "category_id": cleaning["id"], "district_id": district["id"], "address": "вул. Бориспільська, 9",
+        "description": "Генеральне прибирання"}).json()
+    opened = client.get("/api/masters/requests/open", headers=h["op"]).json()
+    assert next(x for x in opened if x["id"] == r["id"])["escalated_to_operator"] is True

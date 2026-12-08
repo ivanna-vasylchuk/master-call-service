@@ -33,6 +33,13 @@ class MatchingService:
         for m in masters:
             self.publisher.notify(m.id, "new_request", "Нова заявка у вашому районі",
                                   f"Заявка №{req.id}: {req.description[:80]}")
+        if not masters:  # розширення 7а use-case «Створення заявки»: немає майстрів — сповіщення оператору
+            req.escalated_to_operator = True
+            self.audit.record(None, "escalated_to_operator", "request", req.id, reason="no_masters")
+            for op in self.users.list_users(Role.OPERATOR):
+                self.publisher.notify(op.id, "unassigned", "Немає майстрів для заявки",
+                                      f"Заявка №{req.id}: у районі немає майстрів з потрібною навичкою")
+            self.db.commit()
         return len(masters)
 
     # 3.1 — список майстрів району
@@ -50,7 +57,8 @@ class MatchingService:
     def accept(self, master: User, request_id: int, eta_hours: float) -> Candidate:
         require(master.verified, "Лише верифіковані майстри можуть приймати заявки", 403)
         req = self._request(request_id)
-        require(req.status in (RequestStatus.NEW, RequestStatus.HAS_CANDIDATES), "Заявка вже не приймає відгуків")
+        require(req.status != RequestStatus.CANCELLED, "Заявку скасовано клієнтом")  # розширення 7а
+        require(req.status in (RequestStatus.NEW, RequestStatus.HAS_CANDIDATES), "Заявка вже неактивна")  # 7б
         require(req.category in master.skills and req.district in master.districts,
                 "Заявка не відповідає вашим навичкам чи району", 403)
         require(self.requests.candidate(req.id, master.id) is None, "Ви вже відгукнулися на цю заявку")

@@ -95,8 +95,9 @@ class RequestService:
     def cancel(self, client: User, request_id: int) -> ServiceRequest:
         req = self.get_for(client, request_id)
         require(req.client_id == client.id, "Скасувати може лише автор заявки", 403)
-        require(req.status in (RequestStatus.NEW, RequestStatus.HAS_CANDIDATES, RequestStatus.MASTER_CHOSEN),
-                "Цю заявку вже не можна скасувати")
+        # бізнес-правило use-case «Створення заявки»: скасувати можна, доки заявка не «Підтверджена» (майстра обрано)
+        require(req.status in (RequestStatus.NEW, RequestStatus.HAS_CANDIDATES),
+                "Заявку вже підтверджено: скасувати її можна через підтримку")
         self.requests.set_status(req, RequestStatus.CANCELLED)
         self.audit.record(client.id, "request_cancelled", "request", req.id)
         self.db.commit()

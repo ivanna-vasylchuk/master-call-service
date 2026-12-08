@@ -118,7 +118,7 @@ class RequestCard extends StatelessWidget {
     final cat = r['category']['name'] as String;
     final count = (r['candidates_count'] as num?)?.toInt() ?? 0;
     final cancelled = status == 'Скасовано';
-    final cancellable = isClient && ['Нова', 'Є кандидати', 'Майстра обрано'].contains(status);
+    final cancellable = isClient && ['Нова', 'Є кандидати'].contains(status);
     return Opacity(
       opacity: cancelled ? 0.7 : 1,
       child: AppCard(
@@ -539,7 +539,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
         ));
       }
       if (hasChat && status == 'Майстра обрано') buttons.add(chatRow());
-      if (['Нова', 'Є кандидати', 'Майстра обрано'].contains(status)) {
+      if (['Нова', 'Є кандидати'].contains(status)) {
         buttons.add(SecondaryButton('Скасувати заявку', small: true, color: err, onPressed: () async {
           final yes = await confirmDialog(context,
               title: 'Скасувати заявку?', text: 'Майстри більше не бачитимуть її.', yes: 'Так, скасувати', danger: true);
@@ -781,7 +781,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
           ]),
         ),
       ]),
-      bottomNavigationBar: Footer(children: [PrimaryButton('Оплатити', onPressed: busy || q == null ? null : pay)]),
+      bottomNavigationBar: Footer(children: [PrimaryButton('Оплатити карткою', icon: Icons.credit_card, onPressed: busy || q == null ? null : pay)]),
     );
   }
 }
@@ -1242,7 +1242,20 @@ class NotificationsScreen extends StatelessWidget {
       empty: 'Сповіщень поки немає',
       emptyText: 'Тут з’являться нові заявки, відгуки майстрів і статуси оплат.',
       emptyIcon: Icons.notifications_none,
-      itemBuilder: (c, n, _) => Container(
+      itemBuilder: (c, n, _) {
+        final m = RegExp(r'№(\d+)').firstMatch('${n['title']} ${n['body']}');
+        final id = m == null ? null : int.parse(m.group(1)!);
+        return GestureDetector(
+          onTap: id == null
+              ? null
+              : () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => RequestDetailScreen(requestId: id))),
+          child: _notificationCard(n, id != null),
+        );
+      },
+    );
+  }
+
+  Widget _notificationCard(Map<String, dynamic> n, bool tappable) => Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
@@ -1267,10 +1280,9 @@ class NotificationsScreen extends StatelessWidget {
               Text(fmtDate(n['at']), style: smallMuted),
             ]),
           ),
+          if (tappable) const Icon(Icons.chevron_right, color: muted),
         ]),
-      ),
-    );
-  }
+      );
 }
 
 Future<void> openTicketDialog(BuildContext context, {int? requestId, String kind = 'Питання'}) async {

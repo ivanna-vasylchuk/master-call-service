@@ -269,6 +269,13 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
     final f = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 75, maxWidth: 1600);
     if (f == null) return;
     final bytes = await f.readAsBytes();
+    // розширення 4б: непідтримуваний формат або завеликий розмір — можна обрати інше фото або продовжити без фото
+    final name = f.name.toLowerCase();
+    final okType = ['.jpg', '.jpeg', '.png', '.webp', '.heic'].any(name.endsWith) || (f.mimeType ?? '').startsWith('image/');
+    if (!okType || bytes.length > 10 * 1024 * 1024) {
+      if (mounted) showError(context, 'Фото має бути JPG, PNG, WEBP або HEIC до 10 МБ. Оберіть інше або продовжте без фото.');
+      return;
+    }
     if (mounted) setState(() => photos.add(_Photo(f, bytes)));
   }
 
@@ -308,12 +315,18 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       ]);
       final r = Map<String, dynamic>.from(results[0] as Map);
       final id = r['id'];
+      var failed = 0;
       for (final p in photos) {
-        final ct = contentTypeFor(p.file.name);
-        final up = await Api.post('/api/requests/$id/photos/upload-url', {'filename': p.file.name, 'content_type': ct});
-        await Api.uploadToStorage(up['upload_url'] as String, p.bytes, ct);
-        await Api.post('/api/requests/$id/photos', {'file_key': up['file_key']});
+        try {
+          final ct = contentTypeFor(p.file.name);
+          final up = await Api.post('/api/requests/$id/photos/upload-url', {'filename': p.file.name, 'content_type': ct});
+          await Api.uploadToStorage(up['upload_url'] as String, p.bytes, ct);
+          await Api.post('/api/requests/$id/photos', {'file_key': up['file_key']});
+        } catch (_) {
+          failed++; // заявка вже створена: фото не блокує її (4б)
+        }
       }
+      if (failed > 0 && mounted) showInfo(context, 'Заявку створено, але $failed фото не завантажилось');
       if (mounted) {
         setState(() {
           created = r;

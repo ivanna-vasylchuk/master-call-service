@@ -217,13 +217,21 @@ class StatusBadge extends StatelessWidget {
     }
   }
 
+  /// Назви статусів як у use-case’ах ПР 2 і прототипах ПР 3: Нова → Підтверджена → Виконано → Оплачено.
+  static String display(String s) => const {
+        'Є кандидати': 'Нова',
+        'Майстра обрано': 'Підтверджена',
+        'Скасовано': 'Скасована',
+      }[s] ??
+      s;
+
   @override
   Widget build(BuildContext context) {
     final (b, f) = colors(status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       decoration: BoxDecoration(color: b, borderRadius: BorderRadius.circular(999)),
-      child: Text(label ?? status, style: TextStyle(color: f, fontSize: 13, fontWeight: FontWeight.w700)),
+      child: Text(label ?? display(status), style: TextStyle(color: f, fontSize: 13, fontWeight: FontWeight.w700)),
     );
   }
 }

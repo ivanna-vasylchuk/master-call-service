@@ -182,8 +182,11 @@ function statusVariant(s: string): BadgeProps["variant"] {
   return "default";
 }
 
+// Назви статусів заявки як у use-case’ах ПР 2: «Майстра обрано» показуємо як «Підтверджена»
+const STATUS_LABEL: Record<string, string> = { "Майстра обрано": "Підтверджена" };
+
 function Status({ s }: { s: string }) {
-  return <Badge variant={statusVariant(s)}>{s}</Badge>;
+  return <Badge variant={statusVariant(s)}>{STATUS_LABEL[s] ?? s}</Badge>;
 }
 
 /** Діалог для введення тексту (замість prompt/confirm браузера). */

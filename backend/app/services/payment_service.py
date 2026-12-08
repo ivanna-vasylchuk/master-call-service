@@ -2,6 +2,7 @@
 й звірка платежів. Зчитує статус заявки, збережений діапазон і остаточну ціну з Репозиторію заявок,
 умови промокоду — з Репозиторію каталогу (АЗВ-5)."""
 import uuid
+from datetime import timedelta
 
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,7 @@ from app.services.audit_log import AuditLog
 from app.services.errors import ServiceError, require
 
 SUCCESS = {"success", "sandbox"}
+PENDING_MINUTES = 30  # скільки чекаємо підтвердження, перш ніж дозволити нову спробу
 FAILURE = {"failure", "error", "reversed"}
 
 
@@ -52,9 +54,23 @@ class PaymentService:
         require(req is not None, "Заявку не знайдено", 404)
         require(req.client_id == client.id, "Оплатити може лише автор заявки", 403)
         require(req.status == RequestStatus.DONE, "Оплата доступна після позначки «Виконано»")
-        require(not any(p.status == PaymentStatus.PAID for p in self.payments.for_request(req.id)),
+        payments = self.payments.for_request(req.id)
+        require(not any(p.status == PaymentStatus.PAID for p in payments),
                 "Заявку вже оплачено")  # повторна оплата блокується
         q = self.quote(req.id, promo_code)
+        pending = next((p for p in reversed(payments) if p.status == PaymentStatus.PENDING), None)
+        if pending is not None:
+            pending = self._sync(pending)  # можливо, LiqPay уже знає результат
+            require(pending.status != PaymentStatus.PAID, "Заявку вже оплачено")
+        if pending is not None and pending.status == PaymentStatus.PENDING:
+            if now() - pending.created_at < timedelta(minutes=PENDING_MINUTES):
+                # той самий платіж ще чекає підтвердження — новий не створюємо, повертаємо ту саму сторінку оплати
+                require(abs(pending.amount - q["amount"]) < 0.01,
+                        "Попередня оплата ще очікує підтвердження. Спробуйте через кілька хвилин")
+                result = self.liqpay.checkout(pending.order_id, pending.amount, f"Оплата заявки №{req.id}")
+                return {"payment_id": pending.id, **q, **result}
+            pending.status = PaymentStatus.FAILED  # незавершена спроба оплати застаріла
+            self.audit.record(client.id, "payment_expired", "payment", pending.id, request_id=req.id)
         payment = self.payments.add(Payment(
             request_id=req.id, order_id=f"req{req.id}-{uuid.uuid4().hex[:10]}", amount=q["amount"],
             base_price=q["base_price"], discount=q["discount"], commission=q["commission"],
