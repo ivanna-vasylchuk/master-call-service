@@ -44,6 +44,16 @@ def _create(db: Session) -> None:
     db.add_all(Category(name=n, min_price=lo, max_price=hi) for n, lo, hi in CATEGORIES)
     db.add(PromoCode(code=PROMO[0], percent=PROMO[1]))
     pw = hash_password
+    db.add(User(email="operator@test.ua", password_hash=pw("operator123"), role=Role.OPERATOR,
+                name="Марія Оператор", phone="+380440000001", totp_secret=OPERATOR_TOTP))
+    db.add(User(email="admin@test.ua", password_hash=pw("admin123"), role=Role.ADMIN, name="Адміністратор",
+                phone="+380440000002", totp_secret=ADMIN_TOTP))
+    create_demo_people(db)
+
+
+def create_demo_people(db: Session) -> None:
+    """Демо-клієнт і майстри з прототипу; майстер 3 — з анкетою на розгляді."""
+    pw = hash_password
     db.add(User(email="client@test.ua", password_hash=pw("client123"), role=Role.CLIENT, name="Олексій Коваленко",
                 phone="+380676767676"))
     db.add(User(email="master1@test.ua", password_hash=pw("master123"), role=Role.MASTER, name="Олег Литвиненко",
@@ -53,10 +63,6 @@ def _create(db: Session) -> None:
     m3 = User(email="master3@test.ua", password_hash=pw("master123"), role=Role.MASTER, name="Андрій Ткаченко",
               phone="+380661119900", verified=False)
     db.add(m3)
-    db.add(User(email="operator@test.ua", password_hash=pw("operator123"), role=Role.OPERATOR,
-                name="Марія Оператор", phone="+380440000001", totp_secret=OPERATOR_TOTP))
-    db.add(User(email="admin@test.ua", password_hash=pw("admin123"), role=Role.ADMIN, name="Адміністратор",
-                phone="+380440000002", totp_secret=ADMIN_TOTP))
     db.flush()
     db.add(MasterApplication(user_id=m3.id, about="Електрик, 5 років досвіду. Вікна, двері, проводка.", document_keys=""))
     db.flush()

@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ClipboardList, Headset, CreditCard, BadgeCheck, LayoutGrid, Percent, Users as UsersIcon, ScrollText,
-  LogOut, RefreshCw, Settings, ShieldCheck, AlertTriangle, MapPin, Plus, FileText, Inbox,
+  LogOut, RefreshCw, Settings, ShieldCheck, AlertTriangle, MapPin, Plus, FileText, Inbox, RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, fmt, setToken } from "./api";
@@ -582,8 +582,23 @@ const ROLE: Record<string, string> = { client: "клієнт", master: "майс
 
 function Users({ tab }: { tab: Tab }) {
   const [users, reload] = useLoad<any[]>("/api/admin/users");
+  const { ask, dialog } = useAsk();
+  const reset = async () => {
+    const yes = await ask({
+      title: "Скинути демо-дані?",
+      text: "Видаляться всі заявки, платежі, відгуки, звернення, сповіщення й зареєстровані під час тестування клієнти та майстри. Демо-акаунти повернуться до початкового стану, нова заявка отримає №1024. Каталог, персонал і журнал аудиту лишаться.",
+      ok: "Скинути",
+      danger: true,
+    });
+    if (yes === null) return;
+    act(async () => {
+      const r = await api<{ requests: number; payments: number }>("/api/admin/reset-demo", "POST");
+      toast.success(`Готово: видалено заявок ${r.requests}, платежів ${r.payments}`);
+    }, reload);
+  };
   return (
-    <Page tab={tab} onReload={reload}>
+    <Page tab={tab} onReload={reload} actions={<Button variant="destructive" size="sm" onClick={reset}><RotateCcw /> Скинути демо-дані</Button>}>
+      {dialog}
       <Card>
         {!users ? <Loading /> : (
           <Table>

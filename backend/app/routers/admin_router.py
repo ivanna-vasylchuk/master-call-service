@@ -89,3 +89,9 @@ def unblock(user_id: int, user: User = Depends(admin_only), db: Session = Depend
 def audit(user: User = Depends(admin_only), db: Session = Depends(get_db)):
     return [{"id": a.id, "actor_id": a.actor_id, "action": a.action, "entity": a.entity, "entity_id": a.entity_id,
              "details": a.details, "at": a.created_at} for a in AdminService(db).audit_log()]
+
+
+@router.post("/reset-demo")
+def reset_demo(user: User = Depends(admin_only), db: Session = Depends(get_db)):
+    """Повертає демо-дані до початкового стану (лише адміністратор)."""
+    return AdminService(db).reset_demo(user)

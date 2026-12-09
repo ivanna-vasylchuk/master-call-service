@@ -6,6 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.models import Category, City, District, PromoCode, Role, User
 from app.repositories.catalog_repository import CatalogRepository
+from app.repositories.payment_repository import PaymentRepository
+from app.repositories.request_repository import RequestRepository
+from app.repositories.review_support_repository import ReviewSupportRepository
 from app.repositories.user_repository import UserRepository
 from app.services.audit_log import AuditLog
 from app.services.errors import require
@@ -74,3 +77,22 @@ class AdminService:
 
     def audit_log(self):
         return self.audit.latest()
+
+    def reset_demo(self, admin: User) -> dict:
+        """Скидання тестових даних перед показом: заявки, платежі, відгуки, звернення, сповіщення,
+        клієнти й майстри повертаються до початкового стану. Каталог, персонал і журнал аудиту лишаються."""
+        from app.seed import create_demo_people, sync_demo
+
+        reviews = ReviewSupportRepository(self.db)
+        payments = PaymentRepository(self.db)
+        requests = RequestRepository(self.db)
+        reviews.delete_all()
+        n_pay = payments.delete_all()
+        n_req = requests.delete_all()
+        n_users = self.users.delete_except_staff()
+        create_demo_people(self.db)
+        self.db.commit()
+        sync_demo(self.db)
+        self.audit.record(admin.id, "demo_reset", "system", None, requests=n_req, payments=n_pay, users=n_users)
+        self.db.commit()
+        return {"requests": n_req, "payments": n_pay, "users": n_users}

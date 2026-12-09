@@ -31,3 +31,8 @@ class PaymentRepository:
 
     def all(self) -> list[Payment]:
         return list(self.db.scalars(select(Payment).order_by(Payment.id.desc())))
+
+    def delete_all(self) -> int:
+        """Демо-скидання: усі платежі."""
+        from sqlalchemy import delete
+        return self.db.execute(delete(Payment)).rowcount

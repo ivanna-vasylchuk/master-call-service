@@ -38,3 +38,9 @@ class ReviewSupportRepository:
         if user_id is not None:
             q = q.where(SupportTicket.user_id == user_id)
         return list(self.db.scalars(q))
+
+    def delete_all(self) -> None:
+        """Демо-скидання: відгуки й звернення."""
+        from sqlalchemy import delete
+        self.db.execute(delete(Review))
+        self.db.execute(delete(SupportTicket))

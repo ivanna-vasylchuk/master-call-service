@@ -87,3 +87,16 @@ class RequestRepository:
     def messages(self, request_id: int) -> list[ChatMessage]:
         return list(self.db.scalars(select(ChatMessage).where(ChatMessage.request_id == request_id)
                                     .order_by(ChatMessage.id)))
+
+    def delete_all(self) -> int:
+        """Демо-скидання: заявки разом із фото, історією, кандидатами й чатом."""
+        from sqlalchemy import delete
+        from app.models import RequestPhoto, StatusHistory
+        for model in (RequestPhoto, StatusHistory, Candidate, ChatMessage):
+            self.db.execute(delete(model))
+        n = self.db.execute(delete(ServiceRequest)).rowcount
+        if self.db.get_bind().dialect.name == "postgresql":
+            from sqlalchemy import text
+            # перша нова заявка отримає №1024, як у прототипі ПР 3
+            self.db.execute(text("ALTER SEQUENCE requests_id_seq RESTART WITH 1024"))
+        return n

@@ -188,3 +188,20 @@ def test_use_case_business_rules(client, h):
         "description": "Генеральне прибирання"}).json()
     opened = client.get("/api/masters/requests/open", headers=h["op"]).json()
     assert next(x for x in opened if x["id"] == r["id"])["escalated_to_operator"] is True
+
+
+def test_reset_demo_data(client, h):
+    """Адміністратор повертає демо-дані до початкового стану (останній тест: стирає заявки)."""
+    assert client.post("/api/admin/reset-demo", headers=h["op"]).status_code == 403
+    r = client.post("/api/admin/reset-demo", headers=h["admin"])
+    assert r.status_code == 200, r.text
+    assert r.json()["requests"] > 0
+    from tests.conftest import login
+    c = login(client, "client@test.ua", "client123")
+    assert client.get("/api/requests", headers=c).json() == []
+    m1 = login(client, "master1@test.ua", "master123")
+    me = client.get("/api/auth/me", headers=m1).json()
+    assert me["name"] == "Олег Литвиненко" and {s["name"] for s in me["skills"]} == {"Сантехніка", "Ремонт техніки"}
+    assert len(client.get("/api/masters/applications", headers=h["admin"]).json()) == 1
+    assert client.get("/api/payments", headers=h["admin"]).json() == []
+    assert any(a["action"] == "demo_reset" for a in client.get("/api/admin/audit", headers=h["admin"]).json())

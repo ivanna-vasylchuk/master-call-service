@@ -82,3 +82,18 @@ class UserRepository:
 
     def districts_by_ids(self, ids: list[int]) -> list[District]:
         return list(self.db.scalars(select(District).where(District.id.in_(ids)))) if ids else []
+
+    def delete_except_staff(self) -> int:
+        """Демо-скидання: сповіщення всіх, а також клієнти й майстри з їхніми анкетами, навичками й районами."""
+        from sqlalchemy import delete
+        self.db.execute(delete(Notification))
+        ids = [u.id for u in self.db.scalars(select(User).where(User.role.in_([Role.CLIENT, Role.MASTER])))]
+        if not ids:
+            return 0
+        for stmt in (delete(MasterApplication).where(MasterApplication.user_id.in_(ids)),
+                     delete(DeviceToken).where(DeviceToken.user_id.in_(ids)),
+                     master_skills.delete().where(master_skills.c.user_id.in_(ids)),
+                     master_districts.delete().where(master_districts.c.user_id.in_(ids))):
+            self.db.execute(stmt)
+        self.db.expunge_all()
+        return self.db.execute(delete(User).where(User.id.in_(ids))).rowcount
